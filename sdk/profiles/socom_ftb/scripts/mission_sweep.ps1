@@ -51,7 +51,15 @@ if (-not (Test-Path (Join-Path $saves "UCUS98615"))) {
     throw "No SOCOM profile in $saves. Run once with -SaveSource <dir containing UCUS98615>."
 }
 
-function Stop-Game { Get-Process socom-ftb -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Milliseconds 800 }
+# Only the instance this script starts (the build's own exe) is touched: a
+# copy the player runs from another folder (out\socom\user_play) stays open.
+$exeFull = [System.IO.Path]::GetFullPath($exe)
+function Get-SweepGame {
+    Get-Process socom-ftb -ErrorAction SilentlyContinue | Where-Object {
+        try { $_.Path -and [System.IO.Path]::GetFullPath($_.Path) -eq $exeFull } catch { $false }
+    }
+}
+function Stop-Game { Get-SweepGame | Stop-Process -Force; Start-Sleep -Milliseconds 800 }
 
 function Send-Commands([string]$script) {
     foreach ($line in ($script -split ";")) {
@@ -95,29 +103,88 @@ function Start-Game([string]$mission) {
     # and typing or a hovering pointer elsewhere would move the menu cursor
     # (2026-12-14: 4 of 14 runs ended on other main-menu items).
     $env:PSPRECOMP_TEST_INPUT_ONLY = "1"
+    Remove-Item (Join-Path $dir "stderr.txt") -ErrorAction SilentlyContinue
+    Set-Content -Path $control -Value "MARK boot"
     $arguments ="/c `"`"$exe`" `"$boot`" `"$gameRoot`" > `"$dir\stdout.txt`" 2> `"$dir\stderr.txt`"`""
     Start-Process -FilePath cmd.exe -ArgumentList $arguments -WorkingDirectory $dir -WindowStyle Hidden | Out-Null
-    Start-Sleep -Seconds 12
+    $deadline = (Get-Date).AddSeconds(60)
+    while (-not (Find-LogLine "control\] vblank=\d+ MARK boot" 0) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
+    if (-not (Find-LogLine "control\] vblank=\d+ MARK boot" 0)) { throw "The game did not answer the control channel within 60 s" }
 }
 
+function Find-LogLine([string]$pattern, [int]$after) {
+    $lines = @(Get-Content (Join-Path $dir "stderr.txt") -ErrorAction SilentlyContinue)
+    if ($lines.Count -le $after) { return $null }
+    return ($lines[$after..($lines.Count - 1)] | Select-String -Pattern $pattern | Select-Object -Last 1)
+}
+
+# The two high bytes of a guest word as text. PEEKF prints words as floats
+# with 6 significant digits; the top 16 bits survive that, which is enough to
+# tell front-end strings apart ("MAIN MENU" -> "IN", "DEPLOY..." -> "PL").
+function Read-WordTail([string]$address) {
+    $before = @(Get-Content (Join-Path $dir "stderr.txt") -ErrorAction SilentlyContinue).Count
+    Add-Content -Path $control -Value "PEEKF $address 1"
+    $deadline = (Get-Date).AddSeconds(5)
+    while ((Get-Date) -lt $deadline) {
+        $hit = Find-LogLine ("\[peek\].*" + $address + "=(\S+)") $before
+        if ($hit) {
+            $value = 0.0
+            if (-not [double]::TryParse($hit.Matches[0].Groups[1].Value, [System.Globalization.NumberStyles]::Float,
+                    [System.Globalization.CultureInfo]::InvariantCulture, [ref]$value)) { return "" }
+            $bytes = [BitConverter]::GetBytes([single]$value)
+            $tail = ""
+            foreach ($b in @($bytes[2], $bytes[3])) { $tail += $(if ($b -ge 32 -and $b -lt 127) { [char]$b } else { "?" }) }
+            return $tail
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    return ""
+}
+
+# Title screen -> main menu, read from the game instead of timed: the
+# Memory Stick dialogs, the intro texts and the title took a varying time,
+# and a timed walk then pressed CROSS on the main menu, which opens INSTANT
+# ACTION's "complete a Campaign mission first" dialog and eats the DOWN
+# (2026-12-14: 7 of 14 runs ended there or in SETTINGS). CROSS confirms the
+# dialogs and START GAME until the front-end subtitle reads "DEPLOY TO
+# INSTANT ACTION MISSION": the main menu, cursor on INSTANT ACTION.
+function Enter-Campaign {
+    $deadline = (Get-Date).AddSeconds(120)
+    while ((Read-WordTail "0x08D88CD8") -ne "PL") {
+        if ((Get-Date) -gt $deadline) { return $false }
+        Send-Commands "PRESS CROSS 3;WAIT 2500"
+    }
+    Start-Sleep -Milliseconds 1500
+    # DOWN moves the cursor to CAMPAIGN. If DOWN did not move it, a dialog
+    # is open: CROSS closes it and DOWN is tried again.
+    for ($try = 0; $try -lt 5; $try++) {
+        Send-Commands "PRESS DOWN 3;WAIT 900"
+        if ((Read-WordTail "0x08D88CD8") -ne "PL") { Send-Commands "PRESS CROSS 3"; return $true }
+        Send-Commands "PRESS CROSS 3;WAIT 1500"
+    }
+    return $false
+}
 $summary = Join-Path $results "summary.txt"
 foreach ($mission in $Missions) {
     $started = Get-Date
     Start-Game $mission
-    # Intro videos, title, profile load.
-    Send-Commands "PRESS START 3;WAIT 2500;PRESS CROSS 3;WAIT 2500;PRESS CROSS 3;WAIT 3000;PRESS START 3;WAIT 3000;PRESS START 3;WAIT 3000;PRESS START 3;WAIT 3000"
-    Send-Commands "PRESS CROSS 3;WAIT 12000"
-    # Main menu -> Campaign -> New Campaign -> Commander -> saved -> continue.
-    Send-Commands "PRESS CROSS 3;WAIT 1500;PRESS DOWN 3;WAIT 800;PRESS CROSS 3;WAIT 4000;PRESS CROSS 3;WAIT 3000;PRESS CROSS 3;WAIT 7000"
+    # Memory Stick dialogs, intro, title -> main menu -> CAMPAIGN.
+    $menu = Enter-Campaign
+    # Campaign -> New Campaign -> Commander -> saved -> continue.
+    Send-Commands "WAIT 4000;PRESS CROSS 3;WAIT 3000;PRESS CROSS 3;WAIT 7000"
     $before = @(Get-Content (Join-Path $dir "stderr.txt") -ErrorAction SilentlyContinue).Count
     Send-Commands "PRESS CROSS 3"
     # Skip the region intro once it is playing, go to the DEPLOY tab and deploy.
     if (Wait-LogLine "module/mpeg\.prx" $before 30) { Start-Sleep -Seconds 3 } else { Start-Sleep -Seconds 4 }
-    Send-Commands "PRESS START 3;WAIT 6000;PRESS DOWN 3;WAIT 900;PRESS DOWN 3;WAIT 900;PRESS DOWN 3;WAIT 900;PRESS DOWN 3;WAIT 1500;MARK deploy;PRESS CROSS 3;WAIT 2000;PRESS CROSS 3;WAIT 30000"
+    # Still timed: no log line or front-end text marks the briefing (its
+    # subtitle word reads 0x3D during the intro and on the briefing alike).
+    # 9 s after START, not 6: with 6 the intro once ate three of the four
+    # DOWNs and CROSS opened MISSION INTEL (2026-12-14).
+    Send-Commands "PRESS START 3;WAIT 9000;PRESS DOWN 3;WAIT 900;PRESS DOWN 3;WAIT 900;PRESS DOWN 3;WAIT 900;PRESS DOWN 3;WAIT 1500;MARK deploy;PRESS CROSS 3;WAIT 2000;PRESS CROSS 3;WAIT 30000"
     $deploy = Save-Frame "${mission}_deploy"
     Send-Commands "MARK play;PRESS LY=0 180;WAIT 3500;MOUSE 400 0;WAIT 500;PRESS R 20;WAIT 1500;PRESS LY=255 120;WAIT 2500;MOUSE -800 0;WAIT 500;PRESS R 20;WAIT 8000"
     $play = Save-Frame "${mission}_play"
-    $alive = [bool](Get-Process socom-ftb -ErrorAction SilentlyContinue)
+    $alive = [bool](Get-SweepGame)
     Stop-Game
     Copy-Item (Join-Path $dir "stderr.txt") (Join-Path $results "${mission}_stderr.txt") -Force
     Copy-Item (Join-Path $dir "stdout.txt") (Join-Path $results "${mission}_stdout.txt") -Force
@@ -125,10 +192,15 @@ foreach ($mission in $Missions) {
     $redirect = ($log | Select-String "\[test-mission\] requested p" | Select-Object -Last 1).Line
     $problems = $log | Select-String -Pattern "No recompiled function|Runtime stopped|unsupported instruction|BREAK trap|Missing HLE|did not return" |
         Select-Object -First 3 | ForEach-Object { $_.Line.Substring(0, [Math]::Min(160, $_.Line.Length)) }
-    $ok = $alive -and $deploy -and $play -and -not $problems -and ($redirect -match "-> $mission")
-    $line = "{0} {1} alive={2} deploy_frame={3} play_frame={4} t={5}s redirect='{6}' problems={7}" -f $mission,
-        $(if ($ok) { "PASS" } else { "FAIL" }), $alive, $deploy, $play, [int]((Get-Date) - $started).TotalSeconds, $redirect,
-        (($problems -join " | ") -replace "`r|`n", " ")
+    # The mission really started: the level-start view copy ran
+    # (socom_draw_distance.inc logs it with the draw distance it applied).
+    # Without this check a walk that stopped in the briefing still passed.
+    $view = ($log | Select-String "\[draw-distance\] mission start" | Select-Object -Last 1).Line
+    $view = if ($view -match "(factor=\S+ far=\S+)") { $Matches[1] } else { "none" }
+    $ok = $alive -and $deploy -and $play -and -not $problems -and ($redirect -match "-> $mission") -and $view -ne "none"
+    $line = "{0} {1} alive={2} menu={3} deploy_frame={4} play_frame={5} t={6}s redirect='{7}' view='{8}' problems={9}" -f $mission,
+        $(if ($ok) { "PASS" } else { "FAIL" }), $alive, $menu, $deploy, $play, [int]((Get-Date) - $started).TotalSeconds,
+        $redirect, $view, (($problems -join " | ") -replace "`r|`n", " ")
     Add-Content -Path $summary -Value $line
     Write-Output $line
 }

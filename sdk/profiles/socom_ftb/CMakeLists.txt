@@ -72,6 +72,7 @@ set(SOCOM_HOST_SOURCES
     host/socom_controls.cpp
     host/socom_savefile.cpp
     host/socom_fps_overlay.cpp
+    host/socom_performance.cpp
     host/socom_media_decoder.cpp
     host/socom_runtime_log.cpp
     host/ge_renderer.cpp
@@ -201,7 +202,8 @@ add_executable(socom_profile_tests
     host/socom_player_paths.cpp
     host/socom_mods.cpp
     host/socom_texture_packs.cpp
-    host/socom_runtime_log.cpp)
+    host/socom_runtime_log.cpp
+    host/socom_performance.cpp)
 set_target_properties(socom_profile_tests PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
 target_include_directories(socom_profile_tests PRIVATE

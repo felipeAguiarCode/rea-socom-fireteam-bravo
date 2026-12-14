@@ -88,7 +88,7 @@ Port de SOCOM: U.S. Navy SEALs Fireteam Bravo (PSP, UCUS-98615 v1.01) para Windo
 
 **Perfil `profiles/socom_ftb/host/`** (fork do perfil VCS, com proveniência):
 - **`socom_profile.cpp` (~10 mil linhas)** contém todo o HLE (`runtime.register_hle(lib, nid, lambda)`): threads, semáforos, callbacks, arquivos e UMD virtual, GE, áudio (SAS, Atrac, waveOut), Mpeg (FFmpeg), savedata e relógio virtual (`virtual_time_us`).
-- **Módulos `.inc`** são incluídos no mesmo namespace anônimo, **nesta ordem**, antes de `install_profile`: `socom_gameplay_mods` → `socom_hle_missing` → `socom_savestate` → `socom_hud_options` (inclui `socom_frontend_pointer`) → `socom_test_mission` → `socom_weapon_select` → `socom_mouse_pitch` → `socom_aim_down_sights` → `socom_gameplay_hooks` → `socom_widescreen`. Um módulo só enxerga o que foi definido antes dele.
+- **Módulos `.inc`** são incluídos no mesmo namespace anônimo, **nesta ordem**, antes de `install_profile`: `socom_gameplay_mods` → `socom_hle_missing` → `socom_savestate` → `socom_hud_options` (inclui `socom_frontend_pointer`) → `socom_test_mission` → `socom_weapon_select` → `socom_mouse_pitch` → `socom_aim_down_sights` → `socom_gameplay_hooks` → `socom_widescreen` → `socom_draw_distance`. Um módulo só enxerga o que foi definido antes dele.
 - **Padrão de hook de função do jogo:**
   - `keep_original(addr)` guarda o registrado em `hud_original_functions`;
   - em seguida, `runtime.register_function(addr, lambda, "nome")`;
@@ -132,7 +132,7 @@ Port de SOCOM: U.S. Navy SEALs Fireteam Bravo (PSP, UCUS-98615 v1.01) para Windo
 ## Testes e automação
 
 - **Sessão de teste:** as sessões automatizadas usam o canal de controle.
-  - `PSPRECOMP_CONTROL_FILE=<arquivo>` aceita os comandos `PRESS <botões> [n]`, `KEY <nome> [ms]`, `WHEEL UP|DOWN`, `MOUSE dx dy`, `POINT x y`, `CLICK L|R`, `SNAP`/`GSNAP <ppm>`, `MARK`, `PEEKF`, `POKEF`, `RAMDUMP <arquivo>`, `XPAD <botões> [LT= RT= LX= LY= RX= RY=] [ms]` (controle Xbox sintético), `SAVESTATE n`/`LOADSTATE n` (0 = START), `MISSIONEND <código>` (1 = conclui a missão pelo caminho de sucesso do jogo), `OSNAP <ppm>` (imagem final apresentada: a imagem de saída ou a janela; não exige readback), `DISPLAYCFG [output=Auto|LxA] [scale=N] [aa=on|off] [fullscreen=on|off] [crosshair…=valor]` (chaves `crosshair*` como no `[Interface]` do `settings.ini`) (o mesmo APPLY de MODS > UI / DISPLAY; a reconfiguração só ocorre fora de missão) e `FULLSCREEN on|off`.
+  - `PSPRECOMP_CONTROL_FILE=<arquivo>` aceita os comandos `PRESS <botões> [n]`, `KEY <nome> [ms]`, `WHEEL UP|DOWN`, `MOUSE dx dy`, `POINT x y`, `CLICK L|R`, `SNAP`/`GSNAP <ppm>`, `MARK`, `PEEKF`, `POKEF`, `RAMDUMP <arquivo>`, `XPAD <botões> [LT= RT= LX= LY= RX= RY=] [ms]` (controle Xbox sintético), `SAVESTATE n`/`LOADSTATE n` (0 = START), `MISSIONEND <código>` (1 = conclui a missão pelo caminho de sucesso do jogo), `OSNAP <ppm>` (imagem final apresentada: a imagem de saída ou a janela; não exige readback), `DISPLAYCFG [output=Auto|LxA] [scale=N] [aa=on|off] [fullscreen=on|off] [drawdistance=N] [fpscounter=off|fps|full] [crosshair…=valor]` (chaves `crosshair*` como no `[Interface]` do `settings.ini`) (o mesmo APPLY de MODS > UI / DISPLAY; a reconfiguração só ocorre fora de missão; o draw distance vale do próximo início de missão), `FULLSCREEN on|off` e `BENCH START|STOP` (benchmark: CSV em `logs\benchmark-*.csv` e linha `[bench]` no stderr).
   - O `GSNAP` exige `PSPRECOMP_DX12_GE_READBACK=1`.
   - O `SNAP` do framebuffer guest exige `PSPRECOMP_GE_GPU_SKIP_{SOFTWARE,OWNED,DISPLAYED}_RASTER=0`.
 - **Isolamento:**
@@ -153,6 +153,7 @@ Port de SOCOM: U.S. Navy SEALs Fireteam Bravo (PSP, UCUS-98615 v1.01) para Windo
 
 ## Estado e onde está cada coisa
 
+- **v0.71.0 publicada** em `dists/v0.71.0` e no GitHub (release `v0.71`, asset `sft-0.71.zip`): draw distance e contador de desempenho; validação em `docs/release/v0.71.0-validation-report.md`.
 - **v0.70.0 publicada** em `dists/v0.70.0` e no GitHub: repositório público `felipeAguiarCode/rea-socom-fireteam-bravo`, release `v0.70`, asset `sft-0.70.zip`. Ela substitui o pacote local v1.0.0, que nunca foi publicado e foi removido (`docs/11` §6.5). Gates em `docs/12-backlog-and-gates.md`; validação em `docs/release/v0.70.0-validation-report.md`.
 - **Jogo:** cobertura AOT completa (0 palavras fora do corpus, 0 `unsupported`); 60 FPS nativos (um quadro por vblank, `docs/06` §5.1); as 14 missões concluídas em cadeia pelo caminho de sucesso do jogo (gancho `MISSIONEND`).
 - **Recursos de PC:**
@@ -160,6 +161,7 @@ Port de SOCOM: U.S. Navy SEALs Fireteam Bravo (PSP, UCUS-98615 v1.01) para Windo
   - controles padrão CoD com mouse direto, remapeamento e XInput (`docs/07`);
   - MODS > UI / DISPLAY: resolução de saída, tela cheia, escala interna 1–4x ao vivo, anti-aliasing, 8 estilos de retículo com cor, tamanho, opacidade, abertura dinâmica e contorno (`docs/05` §13.5, `docs/08` §B6.2);
   - widescreen Hor+, janela, VSync, DPI, perda de dispositivo e menu VIDEO / AUDIO (`docs/05` §13);
+  - draw distance 1–8x (padrão 8x a pedido do usuário; gancho na cópia de início de missão 0x0880A254, `docs/05` §13.7) e contador de desempenho F9 / benchmark Shift+F9 (`docs/05` §13.6), na v0.71.0;
   - HUD com toggles e presets (`docs/08` §B2.1, §B6.1); texturas por conteúdo (`docs/08` §A12);
   - save states (`docs/04` §7.1); MODS de gameplay (`docs/09` §14); mods de usuário (`docs/09` §15).
 - **Pendente** (detalhes em `docs/12-backlog-and-gates.md`): jogar os objetivos à mão, objetivo solo que depende do LONESTAR, controle Xbox físico, referência externa de fidelidade; multiplayer fora de escopo.

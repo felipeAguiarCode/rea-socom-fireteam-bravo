@@ -1,10 +1,11 @@
 # socom_ftb — perfil PSPRecomp para SOCOM: U.S. Navy SEALs Fireteam Bravo (PSP, 2005)
 
-> **Estado: v0.70.0, primeira distribuição pública e experimental** (`dists/v0.70.0`; no GitHub: [rea-socom-fireteam-bravo](https://github.com/felipeAguiarCode/rea-socom-fireteam-bravo), release `v0.70`, asset `sft-0.70.zip`). Ela substitui o pacote local `v1.0.0`, que nunca foi publicado. Todo o código do executável está recompilado estaticamente ([03 §6.5.1](docs/03-reverse-engineering.md): 0 palavras de código fora do corpus, 0 instruções sem suporte). Comprovado por execução ([10 §7](docs/10-testing.md)):
+> **Estado: v0.71.0, experimental** (`dists/v0.71.0`; no GitHub: [rea-socom-fireteam-bravo](https://github.com/felipeAguiarCode/rea-socom-fireteam-bravo), release `v0.71`, asset `sft-0.71.zip`), com draw distance e contador de desempenho. A v0.70.0 (`dists/v0.70.0`, release `v0.70`) foi a primeira distribuição pública e substituiu o pacote local `v1.0.0`, que nunca foi publicado. Todo o código do executável está recompilado estaticamente ([03 §6.5.1](docs/03-reverse-engineering.md): 0 palavras de código fora do corpus, 0 instruções sem suporte). Comprovado por execução ([10 §7](docs/10-testing.md)):
 > - boot, menus, criação de perfil, save/load e vídeos;
 > - as **14 missões da campanha** carregam, rodam com 3D, HUD, áudio e controles e foram **concluídas em sequência** pelo caminho de sucesso do próprio jogo (com os objetivos dados como cumpridos por um gancho de teste), até o fim da campanha;
 > - **60 FPS nativos**: o jogo faz um quadro novo por vblank ([06 §5.1](docs/06-timing-and-60fps.md));
 > - **widescreen Hor+** (21:9 e 32:9), janela/tela cheia, VSync, DPI, menu VIDEO / AUDIO;
+> - **draw distance** de 1X (o do PSP) a 8X, padrão 8X, e **contador de desempenho nativo** (F9) com benchmark em CSV (Shift+F9) ([05 §13.6 e §13.7](docs/05-graphics-and-widescreen.md));
 > - **save states**, **MODS** de gameplay, **toggles e presets da HUD**;
 > - **mods de usuário** (texturas, presets de HUD e de configuração, vídeos) e **substituição/dump de texturas**;
 > - primeira execução com importação da ISO do jogador, config em `%LOCALAPPDATA%`, modo seguro.
@@ -18,7 +19,7 @@ Port não oficial para Windows 11 x64 por **recompilação estática (AOT)** do 
 | Variante alvo | `ucus98615_v101`: UCUS-98615, DISC_VERSION 1.01 (EUA) |
 | Executável de entrada | `PSP_GAME/SYSDIR/BOOT.BIN` (ELF PRX em claro; SHA-256 `e0c59264362281904bd5149325f985a96d1b15269da4ba4fefa9afd66dea961b`) |
 | Base do kit | `f6e7d41` (branch `main`) |
-| Versão publicada | `v0.70.0` em `dists/` e no release `v0.70` do GitHub (pacote, licenças e relatório de validação: [11 §6](docs/11-packaging.md)) |
+| Versões | `v0.71.0` (release `v0.71`) e `v0.70.0` (release `v0.70`), em `dists/` e no GitHub (pacote, licenças e relatório de validação: [11 §6](docs/11-packaging.md)) |
 
 ## Como jogar (build local)
 
@@ -71,6 +72,7 @@ O mouse mira **diretamente**, na horizontal e na vertical: hooks nativos escreve
 | Pausa | Esc | Start |
 | Menus (principal e pausa) | Setas, Enter, Backspace, Esc ou mouse (passar e clicar) | D-pad / analógico, A, B, Start (fixos, mesmo após remapear) |
 | Tela cheia | Alt+Enter ou F11 | — |
+| Contador de FPS (desligado, FPS, completo) / gravar benchmark | F9 / Shift+F9 | — |
 
 **Remapear:** Esc → **OPTIONS** → **CONTROLS**, ou no menu principal SETTINGS → aba **CONTROLLER LAYOUT** (a primeira), onde a tabela de controles substitui o desenho do PSP; Enter ou um clique entra nela.
 - Cada ação tem duas teclas e dois botões do controle.

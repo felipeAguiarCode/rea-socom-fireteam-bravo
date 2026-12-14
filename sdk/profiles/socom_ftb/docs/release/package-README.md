@@ -1,4 +1,4 @@
-# SOCOM: U.S. Navy SEALs Fireteam Bravo — PC (v0.70.0)
+# SOCOM: U.S. Navy SEALs Fireteam Bravo — PC (v0.71.0)
 
 Port **não oficial** de SOCOM: U.S. Navy SEALs Fireteam Bravo (PSP, 2005) para Windows, feito por **recompilação estática**: o código do jogo original foi traduzido para código nativo x64. Não há emulador, interpretador nem JIT; não é um remake. Esta é uma versão **experimental**.
 
@@ -47,6 +47,7 @@ Também dá para arrastar a ISO sobre o `socom-ftb.exe`, ou passar uma pasta já
 | Pausa | Esc | Start |
 | Menus | Setas, Enter, Backspace ou mouse | D-pad, A, B |
 | Tela cheia | Alt+Enter ou F11 | — |
+| Contador de desempenho (desligado, FPS, completo) / gravar benchmark | F9 / Shift+F9 | — |
 
 Para remapear: **Esc → OPTIONS → CONTROLS**, ou no menu principal **SETTINGS → CONTROLLER LAYOUT**. Cada ação aceita duas teclas e dois botões do controle.
 
@@ -54,7 +55,9 @@ Para remapear: **Esc → OPTIONS → CONTROLS**, ou no menu principal **SETTINGS
 
 - **Salvar e carregar em qualquer ponto** (Esc → SAVE GAME / LOAD GAME): 12 slots e o início da missão. Ao morrer, o menu MISSION FAILED oferece carregar o último save, reiniciar na hora ou voltar ao menu.
 - **Opções de vídeo e áudio** (Esc → OPTIONS → VIDEO / AUDIO, ou no menu principal SETTINGS → △/C → PC OPTIONS): tela cheia, VSync, widescreen Hor+ (para monitores 21:9 e 32:9), filtragem de texturas, contador de FPS, pausa ao trocar de janela, volume e sensibilidade do mouse. As opções que só valem depois de reiniciar o jogo mostram "APPLIES AFTER A RESTART".
-- **UI / DISPLAY** (menu principal → MODS → UI / DISPLAY): resolução da imagem final (Auto ou 854×480 a 2560×1440), escala interna de renderização 1x a 4x (1x é o original do PSP), anti-aliasing ON/OFF, tela cheia e retículo: o original ou um do PC (ponto, cruz, círculo, T, chevron) com cor, tamanho, opacidade, abertura dinâmica e contorno. APPLY aplica na hora.
+- **UI / DISPLAY** (menu principal → MODS → UI / DISPLAY): resolução da imagem final (Auto ou 854×480 a 2560×1440), escala interna de renderização 1x a 4x (1x é o original do PSP), anti-aliasing ON/OFF, draw distance, tela cheia e retículo: o original ou um do PC (ponto, cruz, círculo, T, chevron) com cor, tamanho, opacidade, abertura dinâmica e contorno. APPLY aplica na hora.
+- **Draw distance** (UI / DISPLAY → DRAW DISTANCE): até onde as missões são desenhadas, de ORIGINAL (a distância de visão e a névoa do PSP) a 8X, o padrão. A névoa curta do PSP escondia boa parte do cenário. Em 8X aparecem as torres, árvores e o relevo distantes, e também os paredões de limite de algumas fases. A mudança vale a partir do próximo início de missão.
+- **Contador de desempenho:** F9 alterna desligado, FPS e FULL (1% low, pior quadro, tempo de CPU e de present, draws, triângulos, tamanho 3D). Shift+F9 inicia e para um benchmark, que grava cada quadro em `logs\benchmark-<data>-<hora>.csv` e mostra um resumo.
 - **HUD** (OPTIONS → HUD ELEMENTS): liga/desliga minimapa, mira, barras de vida, nomes, objetivos, arma e avisos de interação; presets ORIGINAL, MINIMAL e NO HUD.
 - **MODS** (no lugar de AD HOC, no menu principal): GAMEPLAY (vida e dano do jogador, do companheiro e dos inimigos; Aim Assist; operador fantasma), UI / DISPLAY e INSTALLED MODS (liga, desliga e ordena os mods de usuário).
 

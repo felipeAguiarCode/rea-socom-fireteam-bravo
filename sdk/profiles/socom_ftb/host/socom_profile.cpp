@@ -8,6 +8,7 @@
 #include "ge_gpu_backend.hpp"
 #include "socom_controls.hpp"
 #include "socom_fps_overlay.hpp"
+#include "socom_performance.hpp"
 #include "socom_savefile.hpp"
 #include "socom_player_paths.hpp"
 #include "socom_runtime_log.hpp"
@@ -1397,6 +1398,8 @@ int control_mission_end_request = 0;
 // DISPLAYCFG from the control channel, served with the menu's APPLY
 // (socom_hud_options.inc).
 std::string control_display_config_request;
+// BENCH START|STOP: 1 start, 2 stop (served by update_performance_hotkeys).
+int control_benchmark_request = 0;
 extern std::string pending_gpu_snapshot_path;
 
 void parse_pulse_tokens(std::istringstream &tokens, ControllerPulseConfig &event, std::uint64_t &duration) {
@@ -1507,6 +1510,12 @@ void poll_live_control(const psprecomp::GuestMemory &memory, const FramebufferDe
             // DISPLAYCFG [output=Auto|WxH] [scale=N] [aa=on|off] [crosshair=original|dot]:
             // the same choices and APPLY as MODS > UI / DISPLAY.
             std::getline(tokens >> std::ws, control_display_config_request);
+            std::cerr << "[control] vblank=" << display_vblank_index << " " << line << "\n";
+        } else if (command == "BENCH") {
+            // BENCH START|STOP: the Shift+F9 benchmark (logs\benchmark-*.csv).
+            std::string action;
+            tokens >> action;
+            control_benchmark_request = action == "STOP" || action == "stop" ? 2 : 1;
             std::cerr << "[control] vblank=" << display_vblank_index << " " << line << "\n";
         } else if (command == "KEY" || command == "WHEEL") {
             // KEY <name> [ms]: hold a key as if typed in the window (names as in
@@ -4661,6 +4670,59 @@ void limit_frame_rate() {
     frame_time_stats.limiter_time += std::chrono::steady_clock::now() - now;
 }
 
+// Performance overlay and benchmark (socom_performance.hpp), one sample per
+// game frame. CPU: from the end of the last frame-limiter wait to the start
+// of presentation, i.e. the translated game code and its GE lists. Present:
+// host panels, overlay, frame assembly and present. A frame that follows a
+// pause or a save-state load (the limiter re-anchors) is not counted: its
+// interval is not frame time.
+struct PerformanceClock {
+    std::chrono::steady_clock::time_point resumed{};
+    std::chrono::steady_clock::time_point last_frame{};
+    double cpu_ms{};
+    double present_ms{};
+    std::uint64_t draws_base{};
+    std::uint64_t triangles_base{};
+    bool counters_valid{};
+};
+PerformanceClock performance_clock;
+
+void note_performance_vblank(bool new_frame, std::chrono::steady_clock::time_point present_start) {
+    using Clock = std::chrono::steady_clock;
+    const auto now = Clock::now();
+    const auto ms = [](Clock::duration duration) { return std::chrono::duration<double, std::milli>(duration).count(); };
+    PerformanceClock &clock = performance_clock;
+    if (clock.resumed != Clock::time_point{} && present_start > clock.resumed)
+        clock.cpu_ms += ms(present_start - clock.resumed);
+    clock.present_ms += ms(now - present_start);
+    if (!new_frame) return;
+    PerformanceFrame frame;
+    if (performance_detail_wanted()) {
+        const GeGpuBackendReport report = ge_gpu_backend_report();
+        if (clock.counters_valid && report.game_draw_calls >= clock.draws_base &&
+            report.game_triangles >= clock.triangles_base) {
+            frame.draws = static_cast<std::uint32_t>(std::min<std::uint64_t>(report.game_draw_calls - clock.draws_base,
+                                                                             0xFFFFFFFFu));
+            frame.triangles = static_cast<std::uint32_t>(
+                std::min<std::uint64_t>(report.game_triangles - clock.triangles_base, 0xFFFFFFFFu));
+        }
+        clock.draws_base = report.game_draw_calls;
+        clock.triangles_base = report.game_triangles;
+        clock.counters_valid = true;
+    } else {
+        clock.counters_valid = false;
+    }
+    if (clock.last_frame != Clock::time_point{} && !frame_limiter_reanchor) {
+        frame.frame_ms = ms(now - clock.last_frame);
+        frame.cpu_ms = clock.cpu_ms;
+        frame.present_ms = clock.present_ms;
+        performance_record_frame(frame);
+    }
+    clock.last_frame = now;
+    clock.cpu_ms = 0.0;
+    clock.present_ms = 0.0;
+}
+
 bool execute_ge_list(psprecomp::Runtime &runtime, GeListRecord &list,
                      std::vector<GuestCallbackInvocation> &callbacks,
                      const std::atomic<std::uint32_t> *async_stall = nullptr) {
@@ -5671,6 +5733,7 @@ void consume_event_flag(EventFlagRecord &flag, std::uint32_t requested, std::uin
 #include "socom_aim_down_sights.inc"
 #include "socom_gameplay_hooks.inc"
 #include "socom_widescreen.inc"
+#include "socom_draw_distance.inc"
 
 void reset_host_state_after_load(psprecomp::GuestMemory &memory) {
     close_all_host_panels();
@@ -7531,6 +7594,7 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
         display_window_set_aspect_lock(movie_on_screen);
         const auto present_entry = frame_time_diag_enabled()
             ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+        const auto performance_present_start = std::chrono::steady_clock::now();
         update_host_panels(rt.memory(), movie_on_screen);
         fps_overlay_render_frame(display_state.frame_buffer);
         const bool gpu_frame_ready = ge_gpu_backend_finish_color_frame(display_vblank_index);
@@ -7589,7 +7653,11 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
         serve_display_reconfigure(rt.memory());
         if (frame_time_diag_enabled())
             frame_time_stats.present_time += std::chrono::steady_clock::now() - present_entry;
+        // A game frame: a new GPU frame, or the software path presenting the
+        // guest framebuffer; a held GPU frame is not a new one.
+        note_performance_vblank(gpu_frame_ready || !presented_gpu_frame, performance_present_start);
         limit_frame_rate();
+        performance_clock.resumed = std::chrono::steady_clock::now();
         if (display_window_close_requested()) {
             ctx.set_gpr(2, 0u);
             rt.stop("Display window closed by the user");
@@ -10048,6 +10116,7 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
     install_mouse_pitch(runtime);
     install_gameplay_hooks(runtime);
     install_widescreen(runtime);
+    install_draw_distance(runtime);
 }
 
 

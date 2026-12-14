@@ -1222,6 +1222,19 @@ void display_window_take_weapon_request(int &step, int &slot) {
     slot = state.weapon_slot.exchange(0, std::memory_order_relaxed);
 }
 
+void display_window_take_performance_hotkeys(bool &cycle_overlay, bool &toggle_benchmark) {
+    cycle_overlay = toggle_benchmark = false;
+    static bool was_down = false;
+    const WindowState &state = window_state();
+    const bool active = test_input_only() || state.focused.load(std::memory_order_relaxed);
+    const bool down = active && key_down(VK_F9);
+    if (down && !was_down) {
+        const bool shift = key_down(VK_SHIFT) || key_down(VK_LSHIFT) || key_down(VK_RSHIFT);
+        (shift ? toggle_benchmark : cycle_overlay) = true;
+    }
+    was_down = down;
+}
+
 void display_window_set_menu_mode(bool enabled) {
     WindowState &state = window_state();
     if (state.menu_mode.exchange(enabled, std::memory_order_relaxed) == enabled) return;
@@ -1401,6 +1414,9 @@ void display_window_inject_look_delta(std::int32_t, std::int32_t) {}
 void display_window_inject_key(int, int) {}
 std::uint32_t display_window_menu_buttons() { return 0u; }
 void display_window_take_weapon_request(int &step, int &slot) { step = slot = 0; }
+void display_window_take_performance_hotkeys(bool &cycle_overlay, bool &toggle_benchmark) {
+    cycle_overlay = toggle_benchmark = false;
+}
 void display_window_begin_capture() {}
 void display_window_set_menu_mode(bool) {}
 MousePointer display_window_pointer() { return {}; }

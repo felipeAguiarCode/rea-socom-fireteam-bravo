@@ -418,7 +418,7 @@ Registradas em [10 §7](10-testing.md): 21:9 (fator 1,3222, alvo 1904×816) em m
 
 ### 13.5 UI / DISPLAY: resolução de saída, escala interna e anti-aliasing (2026-10-07)
 
-Menu principal → MODS → UI / DISPLAY: `RESOLUTION`, `FULLSCREEN` (ON/OFF, na hora; a mesma chave `Display.Fullscreen` de VIDEO / AUDIO e de Alt+Enter / F11), `INTERNAL RESOLUTION SCALE`, `ANTI-ALIASING`, `HUD STYLE` (só ORIGINAL nesta etapa), as seis linhas de `CROSSHAIR` ([08 §B6.2](08-hud-and-textures.md)), `APPLY`, `RESET UI / DISPLAY`, `BACK`. RESOLUTION, escala e AA ficam marcados com `<` até o APPLY; o RESET volta a Auto, janela, 3x, AA desligado, HUD e retículo originais. RENDER SCALE e MSAA saíram de OPTIONS > VIDEO / AUDIO.
+Menu principal → MODS → UI / DISPLAY: `RESOLUTION`, `FULLSCREEN` (ON/OFF, na hora; a mesma chave `Display.Fullscreen` de VIDEO / AUDIO e de Alt+Enter / F11), `INTERNAL RESOLUTION SCALE`, `ANTI-ALIASING`, `DRAW DISTANCE` (§13.7, desde 2026-12-14), `HUD STYLE` (só ORIGINAL nesta etapa), as seis linhas de `CROSSHAIR` ([08 §B6.2](08-hud-and-textures.md)), `APPLY`, `RESET UI / DISPLAY`, `BACK`. RESOLUTION, escala e AA ficam marcados com `<` até o APPLY; o RESET volta a Auto, janela, 3x, AA desligado, HUD e retículo originais. RENDER SCALE e MSAA saíram de OPTIONS > VIDEO / AUDIO.
 
 **Arquitetura medida antes da mudança**
 - O jogo desenha em 480×272 (stride 512). O backend DX12 cria um render target por endereço de framebuffer GE, todos no tamanho interno inteiro, fixado uma vez na criação do backend: `480·escala·k × 272·escala` (k = widescreen). Cor RGBA8 de amostra única (a que é amostrada), `msaa_color` com N amostras como RTV, depth D24S8 com N amostras; resolve por `ResolveSubresource`. O sample count é embutido nos PSOs.
@@ -456,4 +456,96 @@ Menu principal → MODS → UI / DISPLAY: `RESOLUTION`, `FULLSCREEN` (ON/OFF, na
 - 62 reconfigurações seguidas (escala 1–4 × AA): RTV 2, DSV 2 sem crescer; memória do processo de volta a 535 MB.
 
 **Limitações:** vídeos PMF (sem GE) continuam pelo apresentador de reserva, na janela inteira; a captura `GSNAP` mostra o target interno e a `OSNAP`, a imagem final; com widescreen AUTO, o k é resolvido na partida pela resolução de saída, então trocar a RESOLUTION para outro aspecto com widescreen ligado só corrige o k depois de reiniciar.
+
+### 13.6 Contador de desempenho (FPS COUNTER, F9) e benchmark (2026-12-14)
+
+**Uso**
+- `[Display] ShowFPS = Off | Fps | Full`. Os valores antigos `true`/`false` são lidos como `Fps`/`Off`. Menu: OPTIONS > VIDEO / AUDIO > FPS COUNTER (OFF, FPS, FULL).
+- Atalhos (só com a janela em foco; o `KEY F9` do canal de controle segue o mesmo caminho):
+  - **F9** alterna OFF → FPS → FULL e grava o modo como o menu;
+  - **Shift+F9** inicia e para um benchmark.
+- **FPS** mostra só a taxa de quadros do jogo: verde a partir de 55, amarelo a partir de 30, vermelho abaixo.
+- **FULL** acrescenta:
+  - `1% LOW` e `MAX`;
+  - `CPU` e `PRESENT` em ms por quadro;
+  - `DRAWS` e `TRIANGLES` por quadro;
+  - tamanho 3D interno, MSAA e `DRAW DIST`.
+
+**Medição** (`note_performance_vblank` no HLE de vblank; `host/socom_performance.cpp`, sem GE nem janela, testável)
+- Uma amostra por **quadro do jogo**: quadro GPU novo ou present do caminho de software. Um quadro GPU apenas mantido na tela não conta.
+- O intervalo entre dois presents é o tempo de quadro:
+  - **CPU**: do fim da espera do limitador ao início da apresentação, isto é, o código traduzido do jogo e as listas GE;
+  - **PRESENT**: painéis do host, overlay, montagem do quadro e present.
+- O quadro seguinte a uma pausa em segundo plano ou a um `LOADSTATE` não entra (o limitador se reancora): o intervalo dele não é tempo de quadro.
+- `FPS`, `MAX` e as médias cobrem janelas de 0,5 s. `1% LOW` = 1000 / p99 do tempo de quadro (posto mais próximo) nos últimos 600 quadros. `DRAWS` e `TRIANGLES` são as diferenças por quadro de `game_draw_calls` e `game_triangles` do backend, lidas só em FULL ou com benchmark ativo.
+- **Posição:** canto superior esquerdo da tela, desenhado no mesmo target dos painéis e por baixo deles. O layout é em unidades de tela: com Hor+ (fator k), x vai para x/k. O texto fica no canto, com a proporção certa, e não no quadro central da HUD.
+
+**Benchmark** (Shift+F9 ou `BENCH START|STOP` no canal de controle)
+- Grava todo quadro do jogo até ser parado, no máximo 1 h (216.000 quadros), em `logs\benchmark-<data>-<hora>.csv`. Colunas: `frame,time_s,frame_ms,cpu_ms,present_ms,draws,triangles`.
+- O resumo `AVG … FPS  1% LOW …  MAX … MS` aparece num aviso, no stderr (`[bench]`) e no log do jogador. Durante a gravação, o canto mostra `BENCHMARK N S - SHIFT+F9 STOPS`, mesmo com o contador desligado.
+- `DISPLAYCFG fpscounter=off|fps|full` grava o modo, como o menu.
+
+**Medições** (Core 7 150U + MX570 A; [10 §7](10-testing.md)): ver a tabela da §13.7, feita com este benchmark.
+
+### 13.7 Draw distance (MODS > UI / DISPLAY > DRAW DISTANCE, 2026-12-14)
+
+**Engenharia reversa** (medida em execução e por leitura estática do corpus)
+- O objeto de ambiente de cada missão guarda a visão da fase em env+0x1A8: near, far, far2, início do fog, fim do fog (p323: 4, 800, 800, 300, 800). Leitores:
+  - a câmera (0x08D55110) lê o próprio ambiente a cada quadro: 0x08AA1C8C grava câmera+0x5C0 (fov de env+0x1A0 × 2), +0x5C8 (near) e +0x5CC (far2);
+  - o fog da câmera (+0x9C / +0xA0) acompanha o início e o fim do fog (PEEKF depois da escala);
+  - com os quatro valores multiplicados, a fase desenha mais objetos (torre de vigia, palmeiras, ilha de pedra na p323; draws médios 425 em 1X e 501–538 em 3X), não só um céu mais limpo.
+- 0x0880A254(origem, bloco) copia os campos de visão para um bloco (disassembly):
+  - bloco+0x00..+0x0F ← origem+0x160; +0x10/+0x14 ← +0x1A0/+0x1A4;
+  - +0x18/+0x1C/+0x20 ← near, far, far2 (+0x1A8..+0x1B0); +0x28/+0x2C ← início e fim do fog (+0x1B4/+0x1B8);
+  - +0x24 recebe os bits 29–31 das flags de +0x1DC; +0x30..+0x3C ← +0x1BC, +0x1CC, +0x1D0, +0x2C0.
+- Chamadas de 0x0880A254:
+  - 0x08936FD0 na **inicialização da missão** (retorno 0x08936FDC, bloco 0x08D09F90), seguida da marca de inicializado em s3+0x3431;
+  - 0x0893705C **a cada quadro** (bloco 0x08D09FD0);
+  - o invólucro 0x0880A350(obj), que copia obj → obj+0x1E0;
+  - 0x0889ED34, que copia outro objeto para 0x08D6E1B0.
+- 0x0880A36C (por quadro, com os dois blocos) devolve ao ambiente só env+0x1A0/+0x1A4/+0x1CC/+0x1D0/+0x1DC/+0x2C0, +0x2C4..+0x2DC e +0x334..+0x364, nunca far nem fog. Por isso nada se acumula.
+- Os valores chegam com os dados da fase por um caminho que escreve na RAM sem passar pelos stores vigiados: uma vigia de escrita (`PSPRECOMP_WATCH_WRITE`) em env+0x1AC durante a carga da p323 só registrou o alocador.
+- Experimentos com `POKEF`:
+  - far 3200 no ambiente: a câmera passou a 3200 no quadro seguinte e a geometria distante apareceu;
+  - os dois blocos em 3200 e o ambiente em 800: a câmera ficou em 800.
+
+**Implementação** (`host/socom_draw_distance.inc`)
+- Gancho em 0x0880A254 que só age quando `$ra` = 0x08936FDC, isto é, uma vez por início de missão. Antes da cópia original, multiplica far, far2, início e fim do fog do ambiente pelo fator.
+- O bloco do início da missão e todas as cópias por quadro recebem os mesmos valores. Nada se multiplica de novo por quadro, e um save state guarda a fase já escalada.
+- Um registro no host (endereço do ambiente, originais e valores gravados) faz um início repetido sobre o mesmo ambiente escalar a partir dos originais. Um teto de 50.000 unidades segura qualquer escala acidental em cadeia.
+- Cada início registra no stderr e no log do jogador, por exemplo: `[draw-distance] mission start env=0x0943D860 factor=3 far=800->2400 far2=800->2400 fog=300..800->900..2400`.
+
+**Configuração:** `[Rendering] DrawDistance` de 1 a 8 (aceita `Original` e sufixo `x`).
+- Menu: ORIGINAL, 2X, 3X, 4X, 6X, 8X, gravado na hora e usado **a partir do próximo início de missão** (o menu fica no menu principal).
+- Padrão: **8**, desde a 0.71.0, a pedido do usuário (2026-12-14). DEL volta ao padrão; RESET UI / DISPLAY também.
+- `DISPLAYCFG drawdistance=N`.
+
+**Medições** (p323; sessões novas por rodada, New Campaign + `PSPRECOMP_TEST_MISSION`; o mesmo roteiro de 16 s de andar, girar e atirar com o benchmark; 1280×720, escala 3, MSAA 4; notebook Core 7 150U + MX570 A)
+
+| Fator | far / fog da p323 | Rodadas | FPS médio | 1% low | CPU média por rodada | Draws (média) | Triângulos (média) |
+|---|---|---|---|---|---|---|---|
+| 1X (original) | 800 / 300..800 | 1 | 59,9 | 49,7 | 6,25 ms | 425 | 13,9K |
+| 2X | 1600 / 600..1600 | 1 | 59,9 | 47,2 | 6,05 ms | 487 | 14,4K |
+| 3X | 2400 / 900..2400 | 3 | 59,6–59,8 | 43,5–48,6 | 6,95 / 8,41 / 9,96 ms | 501–538 | 14,8K–18,4K |
+| 4X | 3200 / 1200..3200 | 2 | 59,6–59,9 | 42,8–51,5 | 8,32 / 9,03 ms | 517–548 | 16,5K–19,1K |
+| 8X (padrão) | 6400 / 2400..6400 | 1 | 59,8 | 48,6 | 8,49 ms | 547 | 16,1K |
+
+- Todos os fatores mantêm ~60 FPS nesta máquina. Com mais objetos, o código do jogo gasta mais: cerca de 6 ms por quadro em 1X e 2X, cerca de 8,5 ms de 3X a 8X.
+- Entre rodadas iguais, a CPU média variou até 3 ms (3X: 6,95 a 9,96). As diferenças entre 3X, 4X e 8X ficam dentro desse ruído.
+- Primeiro o padrão foi 3, escolhido pela imagem: a cena distante já aparece (ilha, palmeiras, torre), e a névoa ainda cobre parte dos paredões de limite, que ficam mais nítidos de 4X para cima.
+- A pedido do usuário, o padrão passou a ser 8, o máximo (0.71.0). Com isso, os paredões ficam visíveis por padrão; ORIGINAL ou um fator menor os escondem de novo.
+- Três rodadas (3X `dd3r2` e `dd3r3`, 4X `dd4r2`) rodaram junto com uma busca pesada em disco na mesma máquina e tiveram picos de até 792 ms. Ficaram fora da tabela.
+- A primeira rodada da p331 (`dd3_p331`) e a da p313 rodaram durante uma compilação. Para a p331, vale a repetição (`dd3b_p331`).
+- **As 14 missões em 8X** e o desempenho da p331 em 8X: ver [10 §7](10-testing.md) (validação da 0.71.0).
+- **Outras fases em 3X:** p331, p313, p341 (porto, noite) e p343 (neve, noite) iniciaram com far e fog escalados a partir dos valores de cada fase. A p331 tem fog 300..780; a p343 tem far 650 e fog 300..640. Imagens sem artefato.
+- **Reinícios em 3X** (sessão `captures/ddrestart`):
+  - `LOADSTATE 0` (o START da missão) manteve 2400 / 900..2400;
+  - REPLAY MISSION do relatório de falha e RESTART MISSION do menu de pausa recarregam a fase e registram um início novo (originais 800 → 2400).
+  - Nenhum caso escalou duas vezes.
+
+**Limitações**
+- A névoa do PSP escondia o contorno das fases. Com o fator maior, os paredões de limite (geometria real da fase, de textura simples) aparecem: na p323 já se veem em 2X, com névoa, e nítidos em 8X, como uma parede cinza com o topo contornado. ORIGINAL devolve o visual do PSP.
+- Um save state guarda a distância com que foi gravado: carregar um estado antigo, feito com outro fator, mantém o fator dele até o próximo início de missão. O START de cada missão é refeito a cada início.
+- O efeito na percepção da IA não foi medido. O gancho só muda os campos de visão do ambiente, e a IA não foi rastreada até eles.
+- Numa rodada (3X, `captures/ddturn3`), o roteiro de tiros terminou em MISSION FAILURE antes do fim do benchmark: os triângulos dos últimos 2 s caíram para 2,6K, a tela de relatório. Nas outras rodadas conferidas, os últimos 2 s mostram jogo (6K a 38K triângulos). A causa não foi investigada; o roteiro atira às cegas, perto do esquadrão. A tabela não usa essa rodada.
 

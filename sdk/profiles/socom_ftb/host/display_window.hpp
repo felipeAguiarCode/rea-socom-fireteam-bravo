@@ -106,6 +106,11 @@ constexpr std::uint32_t kHostMenuClear = 0x01000000u;
 // slot key pressed, 0 for none.
 void display_window_take_weapon_request(int &step, int &slot);
 
+// F9 (cycle the performance overlay) and Shift+F9 (start / stop a benchmark)
+// pressed since the last call: edge-detected from the keyboard state, so the
+// test channel's KEY F9 works too; only while the window has the focus.
+void display_window_take_performance_hotkeys(bool &cycle_overlay, bool &toggle_benchmark);
+
 // Menu pointer. While menu mode is on the OS cursor is shown and free, the
 // mouse buttons and wheel stop acting as game bindings, and clicks / wheel
 // notches are queued for the profile, which hit-tests them against the menu

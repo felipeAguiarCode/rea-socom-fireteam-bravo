@@ -38,6 +38,15 @@ enum class RenderingBackend : std::uint8_t {
     DirectX12,
 };
 
+// Performance overlay (F9 cycles it, OPTIONS > VIDEO / AUDIO > FPS COUNTER):
+// Fps is the game's own frame rate; Full adds the 1% low, the slowest frame,
+// CPU and present time, draw calls and the render settings.
+enum class FpsCounterMode : std::uint8_t {
+    Off,
+    Fps,
+    Full,
+};
+
 // Every default below is the tested shipping value: the build has a single
 // source of defaults (docs/11-packaging.md section 1), and the reference copy
 // in the package (app/defaults/settings.ini) is generated from these with
@@ -58,8 +67,9 @@ struct DisplayConfiguration {
     // Keep running while the window is in the background. Off pauses the
     // game (no audio, no simulation) until the window is focused again.
     bool run_in_background{false};
-    // Frames per second counter in the corner.
-    bool show_fps{false};
+    // Performance overlay in the top-left corner ([Display] ShowFPS: Off, Fps
+    // or Full; true / false from older settings read as Fps / Off).
+    FpsCounterMode fps_counter{FpsCounterMode::Off};
     // Size of the final image (MODS > UI / DISPLAY > RESOLUTION), independent
     // of the internal 3D resolution. 0x0 is Auto: the image is the window.
     std::uint32_t output_width{0u};
@@ -125,6 +135,12 @@ struct RenderingConfiguration {
     std::uint32_t msaa{1u};
     // Depth buffer precision in bits: 16 (the PSP's), 24 or 32 (float).
     std::uint32_t depth_precision{24u};
+    // How far missions are drawn, as a multiple of each level's own view
+    // distance and fog (1 = the PSP's), applied when a mission starts
+    // (socom_draw_distance.inc). 8, the maximum, by default at the user's
+    // request (2026-12-14); it held ~60 FPS in the measured missions
+    // (docs/05 section 13.7).
+    float draw_distance{8.0f};
     std::uint32_t texture_cache_entries{8192u};
     std::uint32_t texture_cache_mb{512u};
     // Hardware-transform frontend: world/view/projection and viewport on the GPU.
@@ -313,6 +329,11 @@ bool update_player_settings(std::initializer_list<SettingUpdate> updates, std::s
 [[nodiscard]] const char *display_upscale_filter_name(DisplayUpscaleFilter filter) noexcept;
 [[nodiscard]] const char *internal_resolution_mode_name(InternalResolutionMode mode) noexcept;
 [[nodiscard]] const char *rendering_backend_name(RenderingBackend backend) noexcept;
+[[nodiscard]] const char *fps_counter_mode_name(FpsCounterMode mode) noexcept;
+// Rendering.DrawDistance as written to settings.ini ("4", "1.5").
+[[nodiscard]] std::string draw_distance_text(float factor);
+inline constexpr float kDrawDistanceMin = 1.0f;
+inline constexpr float kDrawDistanceMax = 8.0f;
 [[nodiscard]] const char *hud_style_name(HudStyle style) noexcept;
 [[nodiscard]] const char *crosshair_style_name(CrosshairStyle style) noexcept;
 [[nodiscard]] const char *crosshair_color_name(CrosshairColor color) noexcept;

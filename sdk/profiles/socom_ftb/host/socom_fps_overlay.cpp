@@ -2,6 +2,7 @@
 
 #include "ge_gpu_backend.hpp"
 #include "socom_config.hpp"
+#include "socom_performance.hpp"
 
 #include <algorithm>
 #include <array>
@@ -11,6 +12,7 @@
 #include <cstdlib>
 #include <atomic>
 #include <mutex>
+#include <string>
 #include <vector>
 
 namespace socom {
@@ -42,10 +44,6 @@ TargetCandidate *find_target(std::uint32_t address) noexcept {
         if (g_targets[i].address == address) return &g_targets[i].candidate;
     return nullptr;
 }
-std::chrono::steady_clock::time_point g_measurement_start{};
-std::uint32_t g_measurement_frames{};
-double g_fps{};
-
 std::mutex g_panel_mutex;
 OverlayPanel g_panel;
 
@@ -71,9 +69,14 @@ struct PanelGeometry {
     std::string title;
 } g_geometry;
 
-[[nodiscard]] bool fps_enabled() noexcept {
+[[nodiscard]] FpsCounterMode fps_mode() noexcept {
     const SocomConfiguration &config = socom_configuration();
-    return config.initialized && config.display.show_fps;
+    return config.initialized ? config.display.fps_counter : FpsCounterMode::Off;
+}
+
+// The performance readout is drawn for the FPS counter or a running benchmark.
+[[nodiscard]] bool fps_enabled() noexcept {
+    return fps_mode() != FpsCounterMode::Off || performance_benchmark_running();
 }
 
 std::atomic<bool> g_crosshair_active{false};
@@ -333,6 +336,83 @@ void emit_shadowed_text(std::vector<GeGpuVertex> &vertices, std::string_view tex
     emit_text(vertices, text, x, y, scale, color);
 }
 
+std::string triangles_text(double triangles) {
+    char text[32]{};
+    if (triangles >= 1000000.0) std::snprintf(text, sizeof(text), "%.2fM", triangles / 1000000.0);
+    else if (triangles >= 1000.0) std::snprintf(text, sizeof(text), "%.1fK", triangles / 1000.0);
+    else std::snprintf(text, sizeof(text), "%.0f", triangles);
+    return text;
+}
+
+// The performance readout in the screen's top-left corner, laid out in
+// screen units (the caller maps x to the framebuffer). FPS: the game's frame
+// rate, green from 55, yellow from 30, red below. FULL adds the 1% low and
+// the slowest frame of the last half second, CPU and present time per frame,
+// draw calls and triangles, and the 3D size, MSAA and draw distance. A
+// running benchmark shows its time and how to stop it.
+void emit_performance(std::vector<GeGpuVertex> &vertices, FpsCounterMode mode) {
+    const PerformanceSummary summary = performance_summary();
+    std::vector<std::string> lines;
+    char text[96]{};
+    if (mode == FpsCounterMode::Full) {
+        if (summary.valid) {
+            std::snprintf(text, sizeof(text), "1%% LOW %.1f  MAX %.1f MS", std::clamp(summary.low_1_percent_fps, 0.0, 999.9),
+                          std::clamp(summary.frame_ms_max, 0.0, 9999.9));
+            lines.emplace_back(text);
+            std::snprintf(text, sizeof(text), "CPU %.1f MS  PRESENT %.1f MS", summary.cpu_ms_avg, summary.present_ms_avg);
+            lines.emplace_back(text);
+            std::snprintf(text, sizeof(text), "DRAWS %.0f  TRIANGLES ", summary.draws_avg);
+            lines.emplace_back(std::string(text) + triangles_text(summary.triangles_avg));
+        }
+        const GeGpuBackendReport report = ge_gpu_backend_report();
+        const SocomConfiguration &config = socom_configuration();
+        const std::string msaa = report.dx12_msaa_samples > 1u ? std::to_string(report.dx12_msaa_samples) + "X" : "OFF";
+        std::snprintf(text, sizeof(text), "3D %uX%u  MSAA %s  DRAW DIST %sX", report.offscreen_width,
+                      report.offscreen_height, msaa.c_str(), draw_distance_text(config.rendering.draw_distance).c_str());
+        lines.emplace_back(text);
+    }
+    if (performance_benchmark_running()) {
+        std::snprintf(text, sizeof(text), "BENCHMARK %.0f S - SHIFT+F9 STOPS", performance_benchmark_seconds());
+        lines.emplace_back(text);
+    }
+
+    std::string fps_line;
+    std::uint32_t fps_color = abgr(0xFF, 0xF8, 0xE8);
+    if (mode != FpsCounterMode::Off) {
+        if (summary.valid) {
+            std::snprintf(text, sizeof(text), "FPS %.1f", std::clamp(summary.fps, 0.0, 999.9));
+            fps_color = summary.fps >= 55.0   ? abgr(0x78, 0xF0, 0x78)
+                        : summary.fps >= 30.0 ? abgr(0xF0, 0xE0, 0x50)
+                                              : abgr(0xFF, 0x60, 0x50);
+        } else {
+            std::snprintf(text, sizeof(text), "FPS --.-");
+        }
+        fps_line = text;
+    }
+
+    constexpr float kLeft = 8.0f;
+    constexpr float kTop = 8.0f;
+    constexpr float kFpsScale = 1.5f;
+    constexpr float kLineHeight = 9.0f;
+    const float fps_height = fps_line.empty() ? 0.0f : 7.0f * kFpsScale + 3.0f;
+    if (!lines.empty()) {
+        float width = text_width(fps_line, kFpsScale);
+        for (const std::string &line : lines) width = std::max(width, text_width(line, 1.0f));
+        const float height = fps_height + static_cast<float>(lines.size()) * kLineHeight - 2.0f;
+        emit_quad(vertices, kLeft - 4.0f, kTop - 4.0f, kLeft + width + 4.0f, kTop + height + 4.0f,
+                  abgr(0x08, 0x0A, 0x06, 0xA0));
+    }
+    if (!fps_line.empty()) {
+        emit_text(vertices, fps_line, kLeft + 1.0f, kTop + 1.0f, kFpsScale, abgr(0, 0, 0, 0xFF));
+        emit_text(vertices, fps_line, kLeft, kTop, kFpsScale, fps_color);
+    }
+    float y = kTop + fps_height;
+    for (const std::string &line : lines) {
+        emit_shadowed_text(vertices, line, kLeft, y, 1.0f, abgr(0xE8, 0xEC, 0xE0));
+        y += kLineHeight;
+    }
+}
+
 // Panel styled after the game's own dialogs: dark olive translucent box,
 // olive border, yellow title, highlighted selection bar. Two layouts: a
 // LABEL ... VALUE list (HUD toggles) and a table with column titles
@@ -576,27 +656,9 @@ void fps_overlay_render_frame(std::uint32_t selected_framebuffer) noexcept {
     static thread_local std::vector<GeGpuVertex> vertices;
     vertices.clear();
     vertices.reserve(4096u);
-    if (show_fps) {
-        const auto now = std::chrono::steady_clock::now();
-        if (g_measurement_start.time_since_epoch().count() == 0) {
-            g_measurement_start = now;
-            g_measurement_frames = 0u;
-        }
-        ++g_measurement_frames;
-        const double seconds = std::chrono::duration<double>(now - g_measurement_start).count();
-        if (seconds >= 0.5) {
-            g_fps = static_cast<double>(g_measurement_frames) / seconds;
-            g_measurement_frames = 0u;
-            g_measurement_start = now;
-        }
-        char label[32]{};
-        if (g_fps > 0.0)
-            std::snprintf(label, sizeof(label), "FPS %.1f", std::clamp(g_fps, 0.0, 999.9));
-        else
-            std::snprintf(label, sizeof(label), "FPS --.-");
-        emit_text(vertices, label, 9.0f, 9.0f, 1.5f, 0xFF000000u);
-        emit_text(vertices, label, 8.0f, 8.0f, 1.5f, 0xFFE8F8FFu);
-    }
+    // Drawn first, under a panel; its vertices are the first `readout` ones.
+    if (show_fps) emit_performance(vertices, fps_mode());
+    const std::size_t readout = vertices.size();
     if (crosshair_in_game) emit_crosshair(vertices, crosshair, 240.0f, 136.0f, false);
     if (panel.visible) emit_panel(vertices, panel);
     if (crosshair_preview) {
@@ -624,8 +686,14 @@ void fps_overlay_render_frame(std::uint32_t selected_framebuffer) noexcept {
     // Hor+ widescreen presents the 480-wide screen k times wider; the panel
     // is laid out in PSP coordinates like the game's own HUD, so it is pulled
     // back into the central box the same way (hit tests stay in PSP space).
-    if (const float k = active_widescreen_factor(); k > 1.0001f)
-        for (GeGpuVertex &vertex : vertices) vertex.x = 240.0f + (vertex.x - 240.0f) / k;
+    // The performance readout is laid out in screen units (480k wide) from
+    // the left edge, so it stays in the screen's corner at its own shape: x/k.
+    if (const float k = active_widescreen_factor(); k > 1.0001f) {
+        for (std::size_t i = 0u; i < vertices.size(); ++i) {
+            GeGpuVertex &vertex = vertices[i];
+            vertex.x = i < readout ? vertex.x / k : 240.0f + (vertex.x - 240.0f) / k;
+        }
+    }
 
     draw.primitive = 3u;
     draw.vertex_count = static_cast<std::uint32_t>(vertices.size());

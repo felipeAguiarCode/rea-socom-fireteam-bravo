@@ -4,6 +4,27 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.71.0] — 2026-12-14
+
+Versão **experimental**, publicada em <https://github.com/felipeAguiarCode/rea-socom-fireteam-bravo> (tag `v0.71`, asset `sft-0.71.zip`). Traz distância de visão de PC e medição de desempenho dentro do jogo.
+
+### Recursos de PC
+
+- **Draw distance** (MODS > UI / DISPLAY > DRAW DISTANCE, `[Rendering] DrawDistance`): multiplica a distância de visão e o fog de cada fase. Valores no menu: ORIGINAL, 2X, 3X, 4X, 6X e 8X; no `settings.ini`, qualquer valor de 1 a 8.
+  - O padrão é **8X**, o máximo. Torres, palmeiras, ilhas e o relevo que a névoa do PSP escondia passam a aparecer.
+  - Os paredões de limite das fases, de textura simples, também ficam visíveis; ORIGINAL devolve o visual do PSP.
+  - A mudança vale a partir do próximo início de missão. Na p323, todos os fatores de 1X a 8X ficaram em ~60 FPS ([05 §13.7](../05-graphics-and-widescreen.md)).
+- **Contador de desempenho nativo:** `[Display] ShowFPS` passa a ser `Off`, `Fps` ou `Full`; `true` e `false` continuam valendo. **F9** alterna os modos. FULL mostra 1% low, tempo máximo de quadro, CPU e present por quadro, draws, triângulos, resolução 3D, MSAA e draw distance.
+- **Benchmark:** **Shift+F9** grava cada quadro em `logs\benchmark-<data>-<hora>.csv` e mostra o resumo (média, 1% low, máximo) ao parar ([05 §13.6](../05-graphics-and-widescreen.md)).
+
+### Código-fonte
+
+- `mission_sweep.ps1`, a varredura das 14 missões:
+  - só fecha a instância que ele mesmo abriu; uma cópia do jogo aberta em outra pasta fica intacta;
+  - chega ao menu principal lendo o subtítulo do front end (0x08D88CD8), não por tempo. O roteiro por tempo às vezes apertava CROSS no menu principal, abria o aviso de INSTANT ACTION e perdia a sequência;
+  - só dá PASS se a missão realmente começou (linha `[draw-distance] mission start`). Antes, um roteiro parado no briefing ainda passava;
+  - o resumo mostra o draw distance com que cada missão começou.
+
 ## [0.70.0] — 2026-12-14
 
 Primeira versão pública, **experimental**, publicada em <https://github.com/felipeAguiarCode/rea-socom-fireteam-bravo> (tag `v0.70`, asset `sft-0.70.zip`). Port não oficial para Windows x64 por **recompilação estática (AOT)** do executável original de SOCOM: U.S. Navy SEALs Fireteam Bravo (PSP, UCUS-98615 v1.01). Sem emulador, interpretador ou JIT. Exige a ISO do próprio jogador; nenhum dado do jogo acompanha o pacote.

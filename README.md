@@ -15,7 +15,7 @@ graphics chip, native audio, and FFmpeg for the videos.
 
 This project contains no game files: you need your own copy of the game.
 
-> **Experimental (v0.70).** Tested on one Windows 11 laptop (Intel Core 7
+> **Experimental (v0.71).** Tested on one Windows 11 laptop (Intel Core 7
 > 150U, NVIDIA GeForce MX570 A) by automated sessions that drive the real
 > executable with injected keyboard, mouse and controller input. In those
 > sessions all 14 campaign missions loaded and played, and the campaign was
@@ -41,6 +41,8 @@ from the automation channel, so the movement is scripted.*
 | --- | --- |
 | The game only runs on a PSP or in an emulator | Runs as a native x64 program. The whole executable is recompiled, so there is no interpreter or JIT, and code the recompiler didn't cover stops with a message instead of guessing |
 | A 480×272 picture | Renders at up to 4x internally (8x from `settings.ini`) with optional 4x MSAA, then scales to the output size you pick, from 854×480 to 2560×1440 or your window |
+| A short fog hides most of each level | Draw distance up to 8x the PSP's view distance and fog, the default: towers, trees and terrain far away are drawn. ORIGINAL restores the PSP look |
+| No way to tell how well it runs | A built-in performance counter (F9: frame rate, 1% low, CPU time, draws) and a benchmark that writes every frame to a CSV (Shift+F9) |
 | A PSP-shaped view on wide monitors | Hor+ widescreen shows more of the scene on 21:9 and 32:9 screens without stretching, and keeps the HUD and menus in the central frame |
 | One analog nub for moving and aiming | Mouse aiming on both axes, written straight into the game's aim instead of faking a stick. Hold the right button for the scope (slower in proportion to the zoom), the wheel or 1–5 for weapons, and every action can be remapped |
 | No modern controller | Xbox controllers through XInput, remappable. The menu buttons stay fixed, so remapping can't lock you out |
@@ -162,13 +164,36 @@ at the top of the screen.
 
 ### MODS > UI / DISPLAY
 
-The output resolution, the internal resolution scale, anti-aliasing,
-fullscreen and the PC crosshair, with a live preview of the crosshair next
-to the panel. The keys behind each line are in [Options](#options).
+The output resolution, the internal resolution scale, anti-aliasing, the
+draw distance, fullscreen and the PC crosshair, with a live preview of the
+crosshair next to the panel. The keys behind each line are in
+[Options](#options).
 
 | The panel | The chosen crosshair in a mission |
 | --- | --- |
-| ![MODS > UI / DISPLAY: output resolution, internal scale 3x, anti-aliasing on, and the crosshair options with a green CROSS + DOT preview](.preview/mods-display.jpg) | ![The first mission with the green CROSS + DOT PC crosshair at 125% in place of the game's reticle](.preview/pc-crosshair.jpg) |
+| ![MODS > UI / DISPLAY: output resolution, internal scale 3x, anti-aliasing on, draw distance 8X, and the crosshair options with a green CROSS + DOT preview](.preview/mods-display.jpg) | ![The first mission with the green CROSS + DOT PC crosshair at 125% in place of the game's reticle](.preview/pc-crosshair.jpg) |
+
+**Draw distance** multiplies each level's view distance and fog. The PSP
+hid most of the scenery behind a short fog; the default, 8X, draws the
+distant watchtowers, palm trees, islands and terrain it covered. It also
+shows the plain walls at the edge of some levels: ORIGINAL restores the PSP
+look, and 2X–4X sit in between. A change takes effect from the next
+mission start.
+
+| ORIGINAL (the PSP's view distance) | 8X (the default) |
+| --- | --- |
+| ![A campaign beach at the original draw distance: the fog hides the rock island and the palm trees are faint shapes](.preview/draw-distance-original.jpg) | ![The same beach at 8X: the rock island, its palm trees and the far tree line are drawn, and the gray walls at the edge of the level show sharply](.preview/draw-distance-8x.jpg) |
+
+### Performance counter and benchmark
+
+**F9** cycles the performance readout in the top-left corner: off, FPS,
+and full, which adds the 1% low, the worst frame, CPU and present time per
+frame, draws, triangles, the 3D size, MSAA and the draw distance.
+**Shift+F9** starts and stops a benchmark: every frame goes to
+`logs\benchmark-<date>-<time>.csv`, and a summary (average FPS, 1% low,
+worst frame) shows when it stops.
+
+![The FULL performance readout over a mission at 8X draw distance: FPS 59.8, 1% low 52.2, CPU 8.3 ms, 573 draws, 21.0K triangles, 3D 1450x816, MSAA 4X](.preview/fps-counter.jpg)
 
 ## Gamepad
 
@@ -215,6 +240,7 @@ Holding the right button aims down the scope, as in modern shooters.
 | Tactical map | Tab or M |
 | Pause | Esc |
 | Fullscreen | Alt+Enter or F11 |
+| FPS counter (off, FPS, full) / record a benchmark | F9 / Shift+F9 |
 | Menus | Arrows, Enter, Backspace, Esc, or the mouse |
 
 To remap, open **Esc → OPTIONS → CONTROLS**. Every action takes two keys:
@@ -236,12 +262,13 @@ writes a commented copy of every key with its default.
 | `[Display] OutputResolution` | MODS > UI / DISPLAY: RESOLUTION | `Auto` or `WIDTHxHEIGHT` | `Auto` | The size of the final picture, separate from the internal 3D resolution. In a window the window takes that size; fullscreen fits it to the monitor |
 | `[Display] Fullscreen` | UI / DISPLAY: FULLSCREEN, VIDEO / AUDIO: DISPLAY MODE, Alt+Enter, F11 | `true`, `false` | `false` | Borderless fullscreen |
 | `[Display] VSync` | VIDEO / AUDIO: VSYNC | `true`, `false` | `false` | Waits for the screen's refresh |
-| `[Display] ShowFPS` | VIDEO / AUDIO: FPS COUNTER | `true`, `false` | `false` | Shows the frame rate |
+| `[Display] ShowFPS` | VIDEO / AUDIO: FPS COUNTER, F9 | `Off`, `Fps`, `Full` (`true` = `Fps`) | `Off` | The performance readout in the top-left corner. `Fps` shows the frame rate; `Full` adds the 1% low, the worst frame, CPU and present time per frame, draws, triangles and the 3D size |
 | `[Display] RunInBackground` | VIDEO / AUDIO: PAUSE IN BACKGROUND (inverted) | `true`, `false` | `false` | Whether the game keeps running when the window loses focus |
 | `[Widescreen] Enabled` | VIDEO / AUDIO: WIDESCREEN (HOR+) | `true`, `false` | `false` | Widens the 3D view on screens wider than the PSP |
 | `[Widescreen] AspectRatio` | VIDEO / AUDIO: WIDESCREEN (HOR+) | `auto` or `x:y` from 1.2:1 to 4:1 | `auto` | The shape to widen to; `auto` follows the window |
 | `[Rendering] InternalScale` | UI / DISPLAY: INTERNAL RESOLUTION SCALE | `1`–`8` (menu: 1–4) | `3` | Internal 3D resolution as a multiple of 480×272. Above the output size it works as supersampling |
 | `[Rendering] MSAA` | UI / DISPLAY: ANTI-ALIASING (ON = 4) | `1` (off), `2`, `4`, `8`, `16` | `1` | Multisample anti-aliasing |
+| `[Rendering] DrawDistance` | UI / DISPLAY: DRAW DISTANCE | `1`–`8` (menu: ORIGINAL, 2X, 3X, 4X, 6X, 8X) | `8` | How far missions are drawn, as a multiple of each level's own view distance and fog. Takes effect from the next mission start |
 | `[Rendering] AnisotropicFiltering` | VIDEO / AUDIO: TEXTURE FILTERING | `1`–`16` | `1` | Sharper textures at an angle |
 | `[Audio] Volume` | VIDEO / AUDIO: MASTER VOLUME | `0`–`400` (%) | `100` | Volume over the game's own mix |
 | `[Controls] MouseSensitivity` | VIDEO / AUDIO: MOUSE SENSITIVITY | `1`–`100` | `12` | Mouse aiming speed |

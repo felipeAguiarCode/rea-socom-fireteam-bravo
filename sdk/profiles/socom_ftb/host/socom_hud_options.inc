@@ -521,6 +521,20 @@ std::vector<OptionsRow> options_rows() {
 enum class VideoRow {
     Fullscreen, VSync, Widescreen, Anisotropy, ShowFps, Background, Volume, Sensitivity, Defaults, Back, Count
 };
+
+// FPS COUNTER (the row and F9): OFF -> FPS -> FULL.
+const char *fps_counter_label(FpsCounterMode mode) {
+    switch (mode) {
+    case FpsCounterMode::Fps: return "FPS";
+    case FpsCounterMode::Full: return "FULL";
+    default: return "OFF";
+    }
+}
+
+FpsCounterMode next_fps_counter_mode(FpsCounterMode mode, int direction) {
+    constexpr int kCount = 3;
+    return static_cast<FpsCounterMode>((static_cast<int>(mode) + kCount + (direction < 0 ? -1 : 1)) % kCount);
+}
 constexpr int kVideoRowCount = static_cast<int>(VideoRow::Count);
 struct {
     std::uint32_t direction{};
@@ -586,7 +600,11 @@ void step_video_row(int direction) {
                             true);
         break;
     }
-    case VideoRow::ShowFps: save_video_settings({{"Display", "ShowFPS", text(!config.display.show_fps)}}, false); break;
+    case VideoRow::ShowFps:
+        save_video_settings({{"Display", "ShowFPS",
+                              fps_counter_mode_name(next_fps_counter_mode(config.display.fps_counter, direction))}},
+                            false);
+        break;
     case VideoRow::Background:
         save_video_settings({{"Display", "RunInBackground", text(!config.display.run_in_background)}}, false);
         break;
@@ -611,7 +629,7 @@ void reset_video_defaults() {
         display_window_set_fullscreen(defaults.display.fullscreen);
     save_video_settings({{"Display", "Fullscreen", text(defaults.display.fullscreen)},
                          {"Display", "VSync", text(defaults.display.vsync)},
-                         {"Display", "ShowFPS", text(defaults.display.show_fps)},
+                         {"Display", "ShowFPS", fps_counter_mode_name(defaults.display.fps_counter)},
                          {"Display", "RunInBackground", text(defaults.display.run_in_background)},
                          {"Rendering", "AnisotropicFiltering", std::to_string(defaults.rendering.anisotropic_filtering)},
                          {"Widescreen", "Enabled", text(defaults.widescreen.enabled)},
@@ -680,7 +698,7 @@ void fill_video_panel(OverlayPanel &panel) {
         {"VSYNC", {on_off(config.display.vsync)}},
         {"WIDESCREEN (HOR+)", {widescreen_setting_text(config)}},
         {"TEXTURE FILTERING", {times(config.rendering.anisotropic_filtering)}},
-        {"FPS COUNTER", {on_off(config.display.show_fps)}},
+        {"FPS COUNTER", {fps_counter_label(config.display.fps_counter)}},
         {"PAUSE IN BACKGROUND", {on_off(!config.display.run_in_background)}},
         {"MASTER VOLUME", {std::to_string(config.audio.volume) + "%"}},
         {"MOUSE SENSITIVITY", {std::to_string(config.controls.mouse_sensitivity)}},
@@ -695,6 +713,7 @@ void fill_video_panel(OverlayPanel &panel) {
     if (!host_panel.notice.empty()) panel.status = host_panel.notice;
     else if (config.safe_mode) panel.status = "SAFE MODE: CHANGES ARE NOT SAVED";
     else if (restart_row) panel.status = "APPLIES AFTER A RESTART";
+    else if (selected == VideoRow::ShowFps) panel.status = "F9 CYCLES IT - SHIFT+F9 RECORDS A BENCHMARK";
     panel.footer = "< > CHANGE   X SELECT   O BACK";
 }
 
@@ -1074,9 +1093,11 @@ void fill_gameplay_panel(OverlayPanel &panel) {
 // staged and take effect on APPLY: the window takes the output size at once,
 // the render targets are rebuilt between two frames by
 // serve_display_reconfigure() (or after a restart when that is refused).
-// FULLSCREEN, HUD STYLE and the CROSSHAIR rows are saved and shown at once.
+// FULLSCREEN, HUD STYLE and the CROSSHAIR rows are saved and shown at once;
+// DRAW DISTANCE is saved at once and used from the next mission start
+// (socom_draw_distance.inc).
 enum class DisplayRow {
-    Resolution, Fullscreen, Scale, AntiAliasing, HudStyle,
+    Resolution, Fullscreen, Scale, AntiAliasing, DrawDistance, HudStyle,
     Crosshair, CrosshairColor, CrosshairSize, CrosshairOpacity, CrosshairSpread, CrosshairOutline,
     Apply, Reset, Back, Count
 };
@@ -1161,6 +1182,29 @@ void save_display_settings(std::initializer_list<SettingUpdate> updates) {
 
 void save_interface_setting(const char *key, const std::string &value) { save_display_settings({{"Interface", key, value}}); }
 
+// DRAW DISTANCE steps; a value typed in settings.ini between two steps moves
+// to the neighbouring step.
+constexpr std::array<float, 6> kDrawDistanceSteps{1.0f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f};
+
+float step_draw_distance(float current, int direction) {
+    constexpr float kTolerance = 0.01f;
+    const std::size_t count = kDrawDistanceSteps.size();
+    if (direction > 0) {
+        for (const float step : kDrawDistanceSteps)
+            if (step > current + kTolerance) return step;
+        return kDrawDistanceSteps.front();
+    }
+    for (std::size_t i = count; i-- > 0u;)
+        if (kDrawDistanceSteps[i] < current - kTolerance) return kDrawDistanceSteps[i];
+    return kDrawDistanceSteps.back();
+}
+
+std::string draw_distance_label(float factor) {
+    return factor <= kDrawDistanceMin + 0.001f ? std::string("ORIGINAL") : draw_distance_text(factor) + "X";
+}
+
+void save_draw_distance(float factor) { save_display_settings({{"Rendering", "DrawDistance", draw_distance_text(factor)}}); }
+
 const char *crosshair_style_label(CrosshairStyle style) {
     switch (style) {
     case CrosshairStyle::Dot: return "DOT";
@@ -1195,6 +1239,7 @@ void reset_display_settings() {
     const SocomConfiguration defaults;
     if (display_window_fullscreen() != defaults.display.fullscreen) display_window_set_fullscreen(defaults.display.fullscreen);
     save_display_settings({{"Display", "Fullscreen", defaults.display.fullscreen ? "true" : "false"},
+                           {"Rendering", "DrawDistance", draw_distance_text(defaults.rendering.draw_distance)},
                            {"Interface", "HudStyle", hud_style_name(defaults.ui.hud_style)},
                            {"Interface", "Crosshair", crosshair_style_name(defaults.ui.crosshair)},
                            {"Interface", "CrosshairColor", crosshair_color_name(defaults.ui.crosshair_color)},
@@ -1226,9 +1271,10 @@ void serve_display_reconfigure(const psprecomp::GuestMemory &memory) {
     }
 }
 
-// Control channel DISPLAYCFG: output=Auto|WxH scale=N aa=on|off fullscreen=on|off and
-// the [Interface] keys crosshair= crosshaircolor= crosshairsize= crosshairopacity=
-// crosshairspread= crosshairoutline= (values as in settings.ini).
+// Control channel DISPLAYCFG: output=Auto|WxH scale=N aa=on|off fullscreen=on|off
+// drawdistance=1..8 fpscounter=off|fps|full and the [Interface] keys crosshair=
+// crosshaircolor= crosshairsize= crosshairopacity= crosshairspread=
+// crosshairoutline= (values as in settings.ini).
 void serve_display_config_request() {
     if (control_display_config_request.empty()) return;
     std::istringstream tokens(control_display_config_request);
@@ -1257,6 +1303,10 @@ void serve_display_config_request() {
             const bool fullscreen = value == "on" || value == "1" || value == "true";
             display_window_set_fullscreen(fullscreen);
             save_display_settings({{"Display", "Fullscreen", fullscreen ? "true" : "false"}});
+        } else if (key == "drawdistance") {
+            save_display_settings({{"Rendering", "DrawDistance", value}});
+        } else if (key == "fpscounter" || key == "showfps") {
+            save_display_settings({{"Display", "ShowFPS", value}});
         } else if (key.rfind("crosshair", 0u) == 0u) {
             static constexpr std::pair<std::string_view, const char *> kKeys[] = {
                 {"crosshair", "Crosshair"}, {"crosshaircolor", "CrosshairColor"}, {"crosshairsize", "CrosshairSize"},
@@ -1292,6 +1342,7 @@ void step_display_row(int direction) {
         break;
     }
     case DisplayRow::AntiAliasing: display_pending.anti_aliasing = !display_pending.anti_aliasing; break;
+    case DisplayRow::DrawDistance: save_draw_distance(step_draw_distance(config.rendering.draw_distance, direction)); return;
     case DisplayRow::Fullscreen: {
         const bool fullscreen = !display_window_fullscreen();
         display_window_set_fullscreen(fullscreen);
@@ -1345,6 +1396,7 @@ void update_display_panel(std::uint32_t pressed) {
         } else {
             const InterfaceConfiguration ui;
             switch (row) {
+            case DisplayRow::DrawDistance: save_draw_distance(RenderingConfiguration{}.draw_distance); break;
             case DisplayRow::Crosshair: save_interface_setting("Crosshair", crosshair_style_name(ui.crosshair)); break;
             case DisplayRow::CrosshairColor:
                 save_interface_setting("CrosshairColor", crosshair_color_name(ui.crosshair_color));
@@ -1397,6 +1449,7 @@ void fill_display_panel(OverlayPanel &panel) {
                                        staged(display_pending.scale != current.scale)}},
         {"ANTI-ALIASING", {std::string(display_pending.anti_aliasing ? "ON" : "OFF") +
                            staged(display_pending.anti_aliasing != current.anti_aliasing)}},
+        {"DRAW DISTANCE", {draw_distance_label(config.rendering.draw_distance)}},
         {"HUD STYLE", {"ORIGINAL"}},
         {"CROSSHAIR", {crosshair_style_label(config.ui.crosshair)}},
         {"CROSSHAIR COLOR", {upper_text(crosshair_color_name(config.ui.crosshair_color))}},
@@ -1418,6 +1471,7 @@ void fill_display_panel(OverlayPanel &panel) {
         case DisplayRow::Resolution: panel.status = "SIZE OF THE FINAL IMAGE - AUTO FOLLOWS THE WINDOW"; break;
         case DisplayRow::Scale: panel.status = "3D RENDER SIZE - 1X IS THE ORIGINAL 480X272"; break;
         case DisplayRow::AntiAliasing: panel.status = "SMOOTHER EDGES (MSAA 4X)"; break;
+        case DisplayRow::DrawDistance: panel.status = "HOW FAR MISSIONS ARE DRAWN - FROM THE NEXT MISSION START"; break;
         case DisplayRow::Fullscreen: panel.status = "BORDERLESS FULLSCREEN - ALT+ENTER OR F11 ALSO TOGGLE IT"; break;
         case DisplayRow::HudStyle: panel.status = "MORE HUD STYLES COME IN A LATER UPDATE"; break;
         case DisplayRow::Crosshair: panel.status = "ORIGINAL KEEPS THE GAME'S RETICLE"; break;
@@ -2116,6 +2170,51 @@ void update_crosshair(const psprecomp::GuestMemory &memory, bool pause_up) {
     overlay_set_crosshair(crosshair, in_game, preview);
 }
 
+// Shift+F9 / BENCH: a benchmark records every game frame until stopped and
+// writes logs\benchmark-<date>-<time>.csv (socom_performance.hpp); the
+// result is a toast and a log line.
+void toggle_benchmark() {
+    if (!performance_benchmark_running()) {
+        performance_benchmark_start();
+        std::cerr << "[bench] start vblank=" << display_vblank_index << "\n";
+        show_toast("BENCHMARK STARTED - SHIFT+F9 STOPS IT", 2500);
+        return;
+    }
+    std::string summary;
+    std::filesystem::path written;
+    if (!performance_benchmark_stop(&summary, &written)) {
+        std::cerr << "[bench] stop vblank=" << display_vblank_index << ": no frames recorded\n";
+        show_toast("BENCHMARK STOPPED - NO FRAMES RECORDED", 3000);
+        return;
+    }
+    const std::string where = written.empty() ? std::string("(CSV not written)") : written.string();
+    std::cerr << "[bench] stop vblank=" << display_vblank_index << " " << summary << " csv=" << where << "\n";
+    socom::runtime_log_line("benchmark: " + summary + " csv=" + where);
+    show_toast("BENCHMARK: " + summary, 6000);
+}
+
+// F9 cycles the FPS counter (OFF, FPS, FULL) and saves it like the VIDEO /
+// AUDIO row; Shift+F9 and the control channel's BENCH start / stop a benchmark.
+void update_performance_hotkeys() {
+    bool cycle = false;
+    bool benchmark = false;
+    display_window_take_performance_hotkeys(cycle, benchmark);
+    if (control_benchmark_request != 0) {
+        const bool start = control_benchmark_request == 1;
+        control_benchmark_request = 0;
+        if (start != performance_benchmark_running()) benchmark = true;
+    }
+    if (cycle) {
+        const FpsCounterMode next = next_fps_counter_mode(socom_configuration().display.fps_counter, 1);
+        std::string error;
+        if (update_player_settings({{"Display", "ShowFPS", fps_counter_mode_name(next)}}, &error))
+            show_toast(std::string("FPS COUNTER: ") + fps_counter_label(next), 1500);
+        else
+            show_toast("FPS COUNTER NOT SAVED", 2500);
+    }
+    if (benchmark) toggle_benchmark();
+}
+
 // Once per vblank: Settings detection, panel input, overlay contents, and
 // whether the mouse is a menu pointer or the player's aim.
 void update_host_panels(psprecomp::GuestMemory &memory, bool movie_on_screen) {
@@ -2129,6 +2228,7 @@ void update_host_panels(psprecomp::GuestMemory &memory, bool movie_on_screen) {
     });
     show_save_state_results();
     serve_display_config_request();
+    update_performance_hotkeys();
 
     // The report is up until a choice is made; the title buffer keeps saying
     // MISSION FAILURE while the next screen loads, so a choice (here or the

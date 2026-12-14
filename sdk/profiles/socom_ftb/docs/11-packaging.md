@@ -273,3 +273,15 @@ Os testes correspondentes (TEST-CFG-*, TEST-PKG-*, TEST-WS-*) estão em [10-test
   - A mídia fica em **`.preview/`** na raiz (pedido do usuário): JPGs, prévia em GIF e clipe MP4 com som. Cada imagem aparece no README junto da seção que ela mostra.
   - Ela foi capturada de uma sessão isolada (`captures/readme`, `OSNAP` e `ddagrab` do ffmpeg, áudio por `PSPRECOMP_AUDIO_WAV`) e convertida.
   - É a **única exceção** à regra de que capturas não são publicadas: `captures/` continua local e fora do Git, e só a mídia escolhida para o README vai para `.preview/`.
+
+### 6.6 Versão 0.71.0 (2026-12-14)
+
+- **Pedido explícito do usuário:** "deixe o draw distance default em 8x, crie uma nova dist". A versão sobe um minor por trazer recursos novos: draw distance (padrão 8X), contador de desempenho e benchmark ([05 §13.6 e §13.7](05-graphics-and-widescreen.md)).
+- **Publicação executada:** `publish_dist.ps1 -Version 0.71.0 -GameRoot <caminho absoluto>`.
+  - Build com `SOCOM_PORT_VERSION=0.71.0`, validação, fumaça PASS (processo vivo, quadro, ISO intacta, log) e promoção por rename para `dists/v0.71.0`.
+  - Conferido: `--version` → "0.71.0"; `app/defaults/settings.ini` com `DrawDistance=8`; manifesto com CMake 4.4.4 e Ninja 1.13.2, iguais aos do relatório de validação; 17 checksums conferidos.
+  - Depois, o `out/socom` voltou a `0.0.0-dev`, com os testes do perfil em 136/136.
+- O `build-manifest.json` agora lista também UI / DISPLAY, o draw distance e o contador de desempenho em `features_present`.
+- **GitHub (pedido explícito do usuário, "publique no github"):**
+  - release `v0.71`, com um único asset, `sft-0.71.zip`: a pasta `dists/v0.71.0` dentro de `sft-0.71/`, gerado em `out/release/`;
+  - o código foi exportado pelo `export_source.ps1` e enviado ao `main` do repositório público.

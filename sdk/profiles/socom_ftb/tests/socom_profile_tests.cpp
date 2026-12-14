@@ -6,9 +6,12 @@
 
 #include "socom_config.hpp"
 #include "socom_mods.hpp"
+#include "socom_performance.hpp"
 #include "socom_player_paths.hpp"
 #include "socom_texture_packs.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -123,7 +126,9 @@ int main() {
         check(text.find("Volume=120") != std::string::npos && text.find("Volume=80") == std::string::npos, "value replaced in place");
         check(fs::exists(fs::path(settings.string() + ".bak")), "previous file kept as .bak");
         check(read_text(fs::path(settings.string() + ".bak")).find("Volume=80") != std::string::npos, ".bak is the previous version");
-        check(socom::socom_configuration().audio.volume == 120u && socom::socom_configuration().display.show_fps, "applied in memory");
+        check(socom::socom_configuration().audio.volume == 120u &&
+                  socom::socom_configuration().display.fps_counter == socom::FpsCounterMode::Fps,
+              "applied in memory");
     });
 
     run("TEST-CFG-002 corrupt settings -> moved aside, last backup used", [&] {
@@ -198,6 +203,9 @@ int main() {
               "round trip");
         check(parsed.display.output_width == 0u && parsed.ui.crosshair == socom::CrosshairStyle::Original,
               "output resolution Auto, crosshair Original");
+        check(parsed.display.fps_counter == defaults.display.fps_counter &&
+                  parsed.rendering.draw_distance == defaults.rendering.draw_distance,
+              "FPS counter and draw distance round trip");
     });
 
     run("TEST-CFG-009 UI / DISPLAY keys: output resolution, anti-aliasing, crosshair", [&] {
@@ -272,6 +280,92 @@ int main() {
         // 16:9 output on a 16:10 window: bars above and below the image.
         l = socom::calculate_output_image_layout(1920u, 1200u, 1440u, 816u, display);
         check(l.image_in_client.y == 60 && l.image_in_client.height == 1080, "16:9 image letterboxed in 16:10");
+    });
+
+    run("TEST-CFG-011 FPS counter modes and draw distance", [&] {
+        const fs::path file = g_root / "performance.ini";
+        write_text(file, "[Display]\r\nShowFPS=Full\r\n[Rendering]\r\nDrawDistance=6\r\n");
+        const socom::SocomConfiguration a = socom::load_socom_configuration(file);
+        check(a.warnings.empty() && a.display.fps_counter == socom::FpsCounterMode::Full &&
+                  a.rendering.draw_distance == 6.0f,
+              "ShowFPS=Full, DrawDistance=6");
+        write_text(file, "[Display]\r\nShowFPS=true\r\n[Rendering]\r\nDrawDistance=Original\r\n");
+        const socom::SocomConfiguration b = socom::load_socom_configuration(file);
+        check(b.warnings.empty() && b.display.fps_counter == socom::FpsCounterMode::Fps &&
+                  b.rendering.draw_distance == 1.0f,
+              "older ShowFPS=true -> Fps; Original -> 1");
+        write_text(file, "[Display]\r\nFpsCounter=off\r\n[Rendering]\r\nDrawDistance=2.5x\r\n");
+        const socom::SocomConfiguration c = socom::load_socom_configuration(file);
+        check(c.warnings.empty() && c.display.fps_counter == socom::FpsCounterMode::Off &&
+                  c.rendering.draw_distance == 2.5f,
+              "FpsCounter=off, DrawDistance=2.5x");
+        write_text(file, "[Display]\r\nShowFPS=Maybe\r\n[Rendering]\r\nDrawDistance=12\r\nDrawDistance=0.5\r\n");
+        const socom::SocomConfiguration d = socom::load_socom_configuration(file);
+        const socom::SocomConfiguration defaults;
+        check(d.warnings.size() == 3u && d.display.fps_counter == defaults.display.fps_counter &&
+                  d.rendering.draw_distance == defaults.rendering.draw_distance,
+              "invalid values warned, defaults kept");
+        check(defaults.display.fps_counter == socom::FpsCounterMode::Off && defaults.rendering.draw_distance == 8.0f,
+              "defaults: counter off, draw distance 8");
+        check(socom::draw_distance_text(4.0f) == "4" && socom::draw_distance_text(1.5f) == "1.5",
+              "draw distance text");
+        check(std::string(socom::fps_counter_mode_name(socom::FpsCounterMode::Full)) == "Full", "mode name");
+    });
+
+    run("TEST-PERF-001 frame meter: FPS, slowest frame, 1% low", [&] {
+        socom::PerformanceMeter meter;
+        double now = 0.0;
+        for (int i = 0; i < 60; ++i) {
+            const double ms = i % 20 == 19 ? 33.4 : 16.7;  // three slow frames in 60
+            now += ms / 1000.0;
+            meter.add({ms, 4.0, 1.0, 400u, 60000u}, now);
+        }
+        const socom::PerformanceSummary &s = meter.summary();
+        check(s.valid, "readout published after half a second");
+        check(s.fps > 50.0 && s.fps < 60.0, "FPS " + std::to_string(s.fps));
+        check(s.frame_ms_max == 33.4, "slowest frame of the window");
+        check(s.cpu_ms_avg == 4.0 && s.present_ms_avg == 1.0 && s.draws_avg == 400.0 && s.triangles_avg == 60000.0,
+              "per-frame averages");
+        check(std::abs(s.low_1_percent_fps - 1000.0 / 33.4) < 1e-9, "1% low = 99th percentile frame time");
+        check(socom::frame_time_percentile({}, 99.0) == 0.0 && socom::frame_time_percentile({5.0}, 99.0) == 5.0,
+              "percentile edge cases");
+        meter.reset();
+        check(!meter.summary().valid, "reset");
+    });
+
+    run("TEST-PERF-002 benchmark summary and CSV", [&] {
+        std::vector<socom::PerformanceFrame> frames(100u, socom::PerformanceFrame{16.0, 3.0, 1.0, 10u, 20u});
+        frames[40].frame_ms = 40.0;
+        frames[70].frame_ms = 40.0;
+        const socom::BenchmarkResult r = socom::summarize_benchmark(frames);
+        check(r.frames == 100u && std::abs(r.seconds - 1.648) < 1e-9, "frames and duration");
+        check(std::abs(r.fps_avg - 100000.0 / 1648.0) < 1e-9, "average FPS = frames / time");
+        check(r.low_1_percent_fps == 25.0 && r.frame_ms_max == 40.0, "1% low and slowest frame");
+        check(socom::format_benchmark_summary(r) == "AVG 60.7 FPS  1% LOW 25.0  MAX 40.0 MS",
+              "summary " + socom::format_benchmark_summary(r));
+        const fs::path csv = g_root / "logs" / "bench.csv";
+        check(socom::write_benchmark_csv(csv, frames), "CSV written");
+        const std::string text = read_text(csv);
+        check(text.rfind("frame,time_s,frame_ms,cpu_ms,present_ms,draws,triangles\r\n", 0u) == 0u, "header");
+        check(text.find("\r\n1,0.0160,16.000,3.000,1.000,10,20\r\n") != std::string::npos, "first row");
+        check(static_cast<std::size_t>(std::count(text.begin(), text.end(), '\n')) == 101u, "one row per frame");
+    });
+
+    run("TEST-PERF-003 benchmark start / stop writes logs/benchmark-*.csv", [&] {
+        socom::performance_benchmark_start();
+        check(socom::performance_benchmark_running(), "running");
+        for (int i = 0; i < 30; ++i) socom::performance_record_frame({16.7, 3.0, 1.0, 5u, 7u});
+        check(std::abs(socom::performance_benchmark_seconds() - 0.501) < 1e-9, "recorded time");
+        std::string summary;
+        fs::path written;
+        check(socom::performance_benchmark_stop(&summary, &written), "stopped with frames");
+        check(!socom::performance_benchmark_running(), "stopped");
+        check(summary.rfind("AVG 59.9 FPS", 0u) == 0u, "summary " + summary);
+        check(written.parent_path() == g_root / "logs" && written.filename().string().rfind("benchmark-", 0u) == 0u &&
+                  fs::exists(written),
+              "CSV under logs: " + written.string());
+        std::string unused;
+        check(!socom::performance_benchmark_stop(&unused), "a second stop records nothing");
     });
 
     const fs::path mods = g_root / "mods";

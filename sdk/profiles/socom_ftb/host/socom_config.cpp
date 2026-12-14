@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cmath>
 #include <cerrno>
+#include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <fstream>
@@ -217,7 +218,18 @@ void apply_display_key(const ParseContext &at, const std::string &key, const std
         return;
     }
     if (key == "showfps" || key == "fpscounter") {
-        if (!parse_bool(value, config.display.show_fps)) at.warn("Display.ShowFPS expects true/false");
+        const std::string mode = lowercase_copy(trim_copy(value));
+        bool enabled = false;
+        if (mode == "full" || mode == "detailed")
+            config.display.fps_counter = FpsCounterMode::Full;
+        else if (mode == "fps" || mode == "on")
+            config.display.fps_counter = FpsCounterMode::Fps;
+        else if (mode == "off")
+            config.display.fps_counter = FpsCounterMode::Off;
+        else if (parse_bool(value, enabled))
+            config.display.fps_counter = enabled ? FpsCounterMode::Fps : FpsCounterMode::Off;
+        else
+            at.warn("Display.ShowFPS expects Off, Fps or Full");
         return;
     }
     if (key == "outputresolution") {
@@ -295,6 +307,20 @@ void apply_rendering_key(const ParseContext &at, const std::string &key, const s
             return;
         }
         config.rendering.depth_precision = bits;
+        return;
+    }
+    if (key == "drawdistance" || key == "viewdistance") {
+        std::string text = lowercase_copy(trim_copy(value));
+        if (text == "original") text = "1";
+        if (!text.empty() && text.back() == 'x') text.pop_back();
+        char *end = nullptr;
+        const float factor = std::strtof(text.c_str(), &end);
+        if (text.empty() || end == nullptr || *end != '\0' || !std::isfinite(factor) || factor < kDrawDistanceMin ||
+            factor > kDrawDistanceMax) {
+            at.warn("Rendering.DrawDistance must be between 1 (Original) and 8");
+            return;
+        }
+        config.rendering.draw_distance = factor;
         return;
     }
     if (key == "anisotropicfiltering" || key == "anisotropy") {
@@ -1033,7 +1059,10 @@ std::string default_settings_text() {
         << "IntegerScale=" << bool_text(d.display.integer_scale) << "\r\n"
         << "VSync=" << bool_text(d.display.vsync) << "\r\n"
         << "RunInBackground=" << bool_text(d.display.run_in_background) << "\r\n"
-        << "ShowFPS=" << bool_text(d.display.show_fps) << "\r\n"
+        << "; Off | Fps | Full (adds 1% low, slowest frame, CPU and present time, draw\r\n"
+        << "; calls). F9 cycles it while playing; Shift+F9 records a benchmark to\r\n"
+        << "; logs\\benchmark-<date>-<time>.csv\r\n"
+        << "ShowFPS=" << fps_counter_mode_name(d.display.fps_counter) << "\r\n"
         << "; Final image size, independent of the internal 3D resolution: Auto (the\r\n"
         << "; window) or WIDTHxHEIGHT; the menu offers 854x480, 1280x720, 1920x1080, 2560x1440\r\n"
         << "OutputResolution=" << output_resolution_text(d.display.output_width, d.display.output_height)
@@ -1054,6 +1083,9 @@ std::string default_settings_text() {
         << "; is 4; AntiAliasing=On|Off is accepted as well.\r\nMSAA=" << d.rendering.msaa << "\r\n"
         << "; 1..16\r\nAnisotropicFiltering=" << d.rendering.anisotropic_filtering << "\r\n"
         << "; 16, 24 or 32\r\nDepthPrecision=" << d.rendering.depth_precision << "\r\n"
+        << "; How far missions are drawn: 1 (Original, the PSP's view distance and fog)\r\n"
+        << "; to 8 times it. Applies when a mission starts.\r\n"
+        << "DrawDistance=" << draw_distance_text(d.rendering.draw_distance) << "\r\n"
         << "TextureCacheEntries=" << d.rendering.texture_cache_entries << "\r\n"
         << "TextureCacheMB=" << d.rendering.texture_cache_mb << "\r\n\r\n"
         << "; The game runs and renders one frame per PSP vblank (59.94 Hz), measured;\r\n"
@@ -1126,6 +1158,21 @@ const char *rendering_backend_name(RenderingBackend backend) noexcept {
     case RenderingBackend::DirectX12: return "DirectX 12";
     }
     return "Unknown";
+}
+
+const char *fps_counter_mode_name(FpsCounterMode mode) noexcept {
+    switch (mode) {
+    case FpsCounterMode::Off: return "Off";
+    case FpsCounterMode::Fps: return "Fps";
+    case FpsCounterMode::Full: return "Full";
+    }
+    return "Off";
+}
+
+std::string draw_distance_text(float factor) {
+    char text[32]{};
+    std::snprintf(text, sizeof(text), "%g", static_cast<double>(factor));
+    return text;
 }
 
 const char *hud_style_name(HudStyle style) noexcept {
