@@ -1,0 +1,40 @@
+FFmpeg in this package
+======================
+
+The files avcodec-61.dll, avformat-61.dll, avutil-59.dll, swresample-5.dll and
+swscale-8.dll are FFmpeg 7.1 (https://ffmpeg.org), licensed under the GNU
+Lesser General Public License version 2.1 or later. The full license text is
+in FFmpeg-COPYING.LGPLv2.1.txt next to this file.
+
+They are unmodified FFmpeg 7.1 sources built with the Microsoft Visual C++
+toolchain and this exact configure line (it is also embedded in the DLLs and
+returned by avcodec_configuration()):
+
+  --prefix=../install --toolchain=msvc --target-os=win64 --arch=x86_64
+  --enable-shared --disable-static --disable-programs --disable-doc
+  --disable-network --disable-autodetect --disable-avdevice --enable-swscale
+  --disable-postproc --disable-avfilter --disable-everything
+  --enable-decoder=atrac3p --enable-decoder=h264 --enable-parser=h264
+  --enable-demuxer=wav --enable-demuxer=mpegps --enable-demuxer=h264
+  --enable-bsf=extract_extradata --enable-protocol=file
+
+No --enable-gpl and no --enable-nonfree: the libraries are LGPL only. Only
+the ATRAC3plus and H.264 decoders are enabled.
+
+Source code
+-----------
+The complete corresponding source code is the FFmpeg 7.1 release:
+
+  https://ffmpeg.org/releases/ffmpeg-7.1.tar.xz
+  https://git.ffmpeg.org/ffmpeg.git (tag n7.1)
+
+Whoever distributes this package also offers, for at least three years from
+the date of distribution, to provide that same source code on request at no
+more than the cost of physically performing the distribution.
+
+Replacing the libraries
+-----------------------
+socom-ftb.exe links these DLLs dynamically through their import libraries
+and uses only the public FFmpeg 7.1 API. You may replace them with your own
+build of FFmpeg 7.1 (same major versions: avcodec 61, avformat 61, avutil 59,
+swresample 5, swscale 8) by putting the DLLs in the same folder.

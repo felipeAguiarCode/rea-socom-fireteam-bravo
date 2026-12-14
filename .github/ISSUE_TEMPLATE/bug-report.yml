@@ -1,0 +1,56 @@
+name: Bug or test report
+description: Something went wrong, or you tested the launcher on your machine (working or not).
+labels: ["report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing. **Never attach game files**: no ISO, `BOOT.BIN`, extracted data, save states (`.sst`) or memory dumps. Logs are fine: they contain no game data.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of report
+      options:
+        - Bug
+        - Works on my machine
+        - Performance
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Launcher version
+      description: The `sft-<version>.zip` you downloaded, or `socom-ftb.exe --version`.
+      placeholder: "0.70"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Windows, CPU and GPU
+      placeholder: "Windows 11 24H2, Ryzen 5 5600, Radeon RX 6600 (driver 25.x)"
+    validations:
+      required: true
+  - type: dropdown
+    id: input
+    attributes:
+      label: Input
+      multiple: true
+      options:
+        - Keyboard and mouse
+        - Xbox controller (XInput)
+        - Other controller
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you saw. Mission name and menu path help.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Attach or paste `%LOCALAPPDATA%\SOCOM-FTB\ucus98615_v101\logs\socom-ftb.log` and any `crash-*.txt` (remove personal paths if you like).
+      render: text

@@ -1,0 +1,9 @@
+# Game media and published packages never enter the repository.
+/iso/
+/dists/
+*.iso
+*.cso
+*.zip
+
+# The kit's own .gitignore (sdk/.gitignore) covers builds, the generated
+# AOT corpus and the local game/analysis/capture folders.

@@ -1,0 +1,31 @@
+name: My copy of the game is refused
+description: The launcher says your ISO or BOOT.BIN is not the supported version (UCUS-98615 v1.01).
+labels: ["game-version"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The recompiled code matches exactly one executable, so other regions and versions are refused. Report the **codes** below so a version can be considered. **Never attach the game files themselves.**
+  - type: input
+    id: region
+    attributes:
+      label: Region and product code
+      description: Printed on the UMD or its case, e.g. UCUS-98615, UCES-00038.
+    validations:
+      required: true
+  - type: input
+    id: iso_sha256
+    attributes:
+      label: SHA-256 of the ISO
+      description: "PowerShell: `Get-FileHash -Algorithm SHA256 <your ISO>`"
+    validations:
+      required: true
+  - type: input
+    id: boot_sha256
+    attributes:
+      label: SHA-256 of BOOT.BIN (if the message shows it)
+  - type: textarea
+    id: message
+    attributes:
+      label: The message the launcher showed
+      render: text

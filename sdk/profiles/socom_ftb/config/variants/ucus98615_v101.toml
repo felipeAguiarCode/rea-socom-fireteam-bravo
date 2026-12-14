@@ -1,0 +1,49 @@
+# Variant manifest (TASK-G1-02, docs/03-reverse-engineering.md section 3).
+# Read by profiles/socom_ftb/CMakeLists.txt, which compiles the [variant],
+# [source] and [executable] identities into socom_build_info.hpp: the
+# executable refuses any BOOT.BIN whose SHA-256 differs (REQ-RT-001), and the
+# in-app ISO import checks the same values. Every value was measured.
+schema_version = 1
+
+[variant]
+id             = "ucus98615_v101"
+title          = "SOCOM: U.S. Navy SEALs Fireteam Bravo"
+region         = "USA"
+disc_id        = "UCUS98615"
+disc_version   = "1.01"
+umd_data       = "UCUS-98615|7C20878FC7BB73AB|0001|G"
+psp_system_ver = "2.00"
+
+[source]
+iso_size       = 560168960
+iso_sha256     = "1bd7374ce5cdde045ea8d2b8705a8b46d6926dde683d0c0b1afd93bb4c6499c9"
+
+[executable]
+elf_source     = "PSP_GAME/SYSDIR/BOOT.BIN"
+elf_sha256     = "e0c59264362281904bd5149325f985a96d1b15269da4ba4fefa9afd66dea961b"
+eboot_sha256   = "e981c61c92e7d15235639fe6e95df0248588420c27ed38e2190e768a295297bf"
+equivalence    = "behavioral"   # boot, menus and the 14 campaign missions run from BOOT.BIN
+elf_type       = "0xFFA0"
+module_name    = "APP_APPLICATION_NAME"
+module_version = "0x0101"
+entry          = "0x4DDC"
+module_info    = "0x3EE47C"
+load_base      = "0x08804000"
+ram_mb         = 32
+imports        = { libraries = 32, functions = 258, variables = 0 }
+
+[generator]
+kit_commit     = "f6e7d415c7f447b934cc3865a31eb725f353d659"
+codegen        = "psp_recomp --auto"
+unit_span      = "0x1000"       # 0x4000 hit MSVC C4883 (functions compiled unoptimized)
+translation_units = 1007
+function_seeds = 18148
+emitted_instructions = 861572
+corpus_files   = 1010
+corpus_sha256  = "bcea4f62bbae0935383c76e5a0cc247f2e9793045b14b964f0b2eddfa8adf50c"  # sha256 of sorted "sha256 name" lines of generated/
+
+[policy]
+missing_function        = "stop"
+unsupported_instruction = "stop"
+interpreter_fallback    = false
+jit_fallback            = false
